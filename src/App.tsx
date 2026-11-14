@@ -204,7 +204,7 @@ export function App() {
     return Array.from(set);
   }, [allParameterCombinations]);
 
-  const [selectedDepartment, setSelectedDepartment] = useState<string>('Petroleum Chemistry');
+  const [selectedDepartment, setSelectedDepartment] = useState<string>('Petchem');
 
   // Ensure selected department exists
   useEffect(() => {
@@ -222,7 +222,7 @@ export function App() {
     return Array.from(set);
   }, [allParameterCombinations, selectedDepartment]);
 
-  const [selectedSample, setSelectedSample] = useState<string>('Lubricating Oil Standard B');
+  const [selectedSample, setSelectedSample] = useState<string>('Air Formasi');
 
   // Ensure selected sample exists
   useEffect(() => {
@@ -242,7 +242,7 @@ export function App() {
     return Array.from(set);
   }, [allParameterCombinations, selectedDepartment, selectedSample]);
 
-  const [selectedParameter, setSelectedParameter] = useState<string>('Kinematic Viscosity @ 40°C (cSt)');
+  const [selectedParameter, setSelectedParameter] = useState<string>('Klorida APHA 4500 CI-B');
 
   // Ensure selected parameter exists
   useEffect(() => {
