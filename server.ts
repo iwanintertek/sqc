@@ -10,6 +10,27 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const isProd = process.env.NODE_ENV === 'production';
 
+// Domain redirect: old hosts -> PUBLIC_HOST with 301, keeping path and query.
+// Done in the app (not Dokploy/Traefik redirects, which answer 308).
+const PUBLIC_HOST = (process.env.PUBLIC_HOST || 'petro-sqc.vectorsync.web.id').toLowerCase();
+const OLD_HOSTS = (process.env.OLD_HOSTS || 'sqc.vector-intertek.web.id')
+  .split(',')
+  .map((h) => h.trim().toLowerCase())
+  .filter(Boolean);
+
+app.use((req: Request, res: Response, next) => {
+  const host = (req.headers['x-forwarded-host'] as string | undefined || req.headers.host || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase()
+    .replace(/:\d+$/, '');
+  if (OLD_HOSTS.includes(host)) {
+    res.redirect(301, `https://${PUBLIC_HOST}${req.originalUrl}`);
+    return;
+  }
+  next();
+});
+
 app.use(cors());
 app.use(express.json());
 

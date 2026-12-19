@@ -78,6 +78,10 @@ npm run build
 npm start
 ```
 
+### Domain Produksi
+- Domain utama: `https://petro-sqc.vectorsync.web.id` (Dokploy app `sqc-web`, di belakang Cloudflare).
+- Domain lama `sqc.vector-intertek.web.id` tetap terpasang di Dokploy; `server.ts` menjawab request ke domain itu dengan redirect permanen **301** ke domain baru (path & query ikut). Atur lewat env `PUBLIC_HOST` dan `OLD_HOSTS` (dipisah koma). Fitur Redirect Dokploy tidak dipakai karena Traefik menjawab 308.
+
 ### Docker
 ```bash
 docker build -t lab-control-chart .
