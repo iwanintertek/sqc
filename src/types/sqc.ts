@@ -87,12 +87,3 @@ export interface PDFSignOffConfig {
   approverName: string;
   approverRole: string;
 }
-
-export interface SheetConnectionConfig {
-  spreadsheetUrl: string;
-  appsScriptUrl: string;
-  baselineSheetName: string;
-  dailySheetName: string;
-  analysisListSheetName: string;
-  lastSyncTime: string | null;
-}

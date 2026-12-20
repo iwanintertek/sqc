@@ -1,7 +1,7 @@
 // Login sisi server: pengguna di DATA_DIR/users.json, hash scrypt, cookie sesi stateless bertanda tangan HMAC.
 import crypto from 'node:crypto';
 import express, { NextFunction, Request, Response, Router } from 'express';
-import { JsonStore } from './store';
+import { DocStore } from './store';
 
 export type Role = 'admin' | 'analis' | 'viewer';
 export const ROLES: { value: Role; label: string }[] = [
@@ -81,7 +81,7 @@ export interface UsersFile {
   users: User[];
 }
 
-export function createUserService(store: JsonStore<UsersFile>) {
+export function createUserService(store: DocStore<UsersFile>) {
   const all = () => store.get().users;
   const byId = (id: string) => all().find((u) => u.id === id);
   const byUsername = (username: string) => {

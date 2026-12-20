@@ -5,9 +5,9 @@
 // Dipasang SEBELUM body parser dan gerbang login (lihat server.ts).
 import crypto from 'node:crypto';
 import express, { NextFunction, Request, Response, Router } from 'express';
-import { JsonStore } from './store';
+import { DocStore } from './store';
 import { ROLES, isRole, hashPassword, USERNAME_RE, MIN_PASSWORD, UserService, User } from './auth';
-import { DataService } from './sqcData';
+import { DataService } from './qcData';
 import { analyzeDataset, ParameterAnalysis } from '../src/utils/sqcAnalysis';
 
 const APP = 'sqc';
@@ -76,7 +76,7 @@ const label = (a: { department: string; sample: string; parameter: string }) =>
 export function createHubConnector(deps: {
   users: UserService;
   data: DataService;
-  journal: JsonStore<HubJournalFile>;
+  journal: DocStore<HubJournalFile>;
 }) {
   const KEY = process.env.HUB_KEY || '';
   const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://petro-sqc.vectorsync.web.id').replace(/\/+$/, '');
@@ -97,7 +97,7 @@ export function createHubConnector(deps: {
       return;
     }
     if (loaded.stale) {
-      // Data lama (Sheets gagal): jangan ubah status agar tidak ada notifikasi palsu.
+      // Data lama (database gagal): jangan ubah status agar tidak ada notifikasi palsu.
       await journal.update((d) => {
         d.last_scan_error = data.lastError();
       });
@@ -393,7 +393,7 @@ export function createHubConnector(deps: {
       try {
         loaded = await data.getDataset();
       } catch {
-        return fail(res, 503, 'Gagal mengambil data Google Sheets dan belum ada data cache.');
+        return fail(res, 503, 'Gagal membaca database dan belum ada data cache.');
       }
       const analyses = analyzeDataset(loaded.dataset);
       const rejects = analyses.filter((a) => a.systemStatus === 'OUT_OF_CONTROL');
@@ -411,8 +411,8 @@ export function createHubConnector(deps: {
       const lvl = (n: number, bad: 'critical' | 'warning') => (n > 0 ? bad : 'ok');
 
       const highlights: string[] = [];
-      if (loaded.stale) highlights.push('Google Sheets gagal diakses; ringkasan memakai data cache terakhir.');
-      if (loaded.source === 'embedded') highlights.push('Google Sheets belum dikonfigurasi; ringkasan memakai data bawaan aplikasi.');
+      if (loaded.stale) highlights.push('Database gagal diakses; ringkasan memakai data cache terakhir.');
+      if (!loaded.dataset.dailyPoints.length) highlights.push('Belum ada data QC di database.');
       for (const a of rejects.slice(0, 3)) {
         const v = latestViolation(a, 'REJECTION');
         highlights.push(`REJECT ${label(a)}${v ? `: aturan ${v.rule} pada ${v.date}` : ''}`);

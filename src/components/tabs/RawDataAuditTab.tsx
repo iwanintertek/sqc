@@ -10,7 +10,8 @@ import {
   Calendar,
   Layers,
   TestTube2,
-  Sliders
+  Sliders,
+  Trash2
 } from 'lucide-react';
 import { QCDataPoint, QCStats, WestgardRuleViolation } from '../../types/sqc';
 
@@ -22,6 +23,8 @@ interface RawDataAuditTabProps {
   stats: QCStats;
   pointViolations: Map<number, WestgardRuleViolation[]>;
   onOpenPdfModal: () => void;
+  /** Hanya untuk admin: hapus satu hasil QC dari database. */
+  onDeletePoint?: (point: QCDataPoint) => void;
 }
 
 export const RawDataAuditTab: React.FC<RawDataAuditTabProps> = ({
@@ -31,7 +34,8 @@ export const RawDataAuditTab: React.FC<RawDataAuditTabProps> = ({
   dataPoints,
   stats,
   pointViolations,
-  onOpenPdfModal
+  onOpenPdfModal,
+  onDeletePoint
 }) => {
   const [searchAnalyst, setSearchAnalyst] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PASSED' | 'WARNING' | 'REJECTION'>('ALL');
@@ -191,17 +195,19 @@ export const RawDataAuditTab: React.FC<RawDataAuditTabProps> = ({
                 <th className="px-4 py-3.5 text-center">Status Mutu</th>
                 <th className="px-4 py-3.5">Nama Analis</th>
                 <th className="px-4 py-3.5">Evaluasi Westgard & Catatan</th>
+                {onDeletePoint && <th className="px-4 py-3.5 text-center">Aksi</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
               {filteredPoints.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
+                  <td colSpan={onDeletePoint ? 8 : 7} className="px-4 py-8 text-center text-slate-400">
                     Tidak ada baris data yang sesuai dengan pencarian.
                   </td>
                 </tr>
               ) : (
-                filteredPoints.map((pt, idx) => {
+                filteredPoints.map((pt) => {
+                  const idx = dataPoints.indexOf(pt);
                   const z = stats.sd > 0 ? (pt.value - stats.mean) / stats.sd : 0;
                   const violations = pointViolations.get(idx) || [];
                   const hasRejection = violations.some((v) => v.severity === 'REJECTION');
@@ -276,6 +282,18 @@ export const RawDataAuditTab: React.FC<RawDataAuditTabProps> = ({
                           </span>
                         )}
                       </td>
+                      {onDeletePoint && (
+                        <td className="px-4 py-3 text-center">
+                          <button
+                            type="button"
+                            onClick={() => onDeletePoint(pt)}
+                            title="Hapus hasil ini dari database"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   );
                 })

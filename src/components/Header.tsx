@@ -5,7 +5,7 @@ import { Activity, RefreshCw, FileText, LogOut, CheckCircle2, AlertCircle } from
 interface HeaderProps {
   lastSyncTime: string | null;
   isSyncing: boolean;
-  isGoogleSheetConnected: boolean;
+  isConnected: boolean;
   onSync: () => void;
   onOpenPdfModal: () => void;
   onLogout: () => void;
@@ -17,7 +17,7 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({
   lastSyncTime,
   isSyncing,
-  isGoogleSheetConnected,
+  isConnected,
   onSync,
   onOpenPdfModal,
   onLogout,
@@ -89,18 +89,18 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="flex items-center gap-2.5">
             {/* Connection Status Badge */}
             <div className="hidden lg:flex items-center gap-2 px-3 py-1 rounded-lg bg-white/5 border border-white/10 text-xs">
-              {isGoogleSheetConnected ? (
+              {isConnected ? (
                 <>
                   <span className="relative flex h-2 w-2">
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                     <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
                   </span>
-                  <span className="text-emerald-400 font-medium">Sheets Terhubung</span>
+                  <span className="text-emerald-400 font-medium">Database Terhubung</span>
                 </>
               ) : (
                 <>
                   <span className="inline-flex rounded-full h-2 w-2 bg-amber-400"></span>
-                  <span className="text-slate-300 font-medium">Mode Demo Lokal</span>
+                  <span className="text-slate-300 font-medium">Database Terputus</span>
                 </>
               )}
               {lastSyncTime && (
@@ -114,11 +114,11 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               onClick={onSync}
               disabled={isSyncing}
-              title="Sinkronisasi data Google Sheets"
+              title="Muat ulang data QC dari database"
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 transition-all disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-amber-400' : ''}`} />
-              <span className="hidden sm:inline">{isSyncing ? 'Sinkron...' : 'Sinkron QC'}</span>
+              <span className="hidden sm:inline">{isSyncing ? 'Memuat...' : 'Muat Ulang'}</span>
             </button>
 
             {/* PDF Form Button */}

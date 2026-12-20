@@ -1,0 +1,30 @@
+# Stack RustFS (S3-compatible) untuk SQC Control Chart.
+# Dipasang di Dokploy sebagai compose "sqc-rustfs" (project sqc).
+# Kredensial diisi lewat env compose di Dokploy (RUSTFS_ACCESS_KEY / RUSTFS_SECRET_KEY).
+# API S3 hanya internal: aplikasi mengakses http://sqc-rustfs:9000 lewat dokploy-network.
+services:
+  rustfs:
+    image: rustfs/rustfs:latest
+    restart: unless-stopped
+    command: /data
+    environment:
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY}
+    volumes:
+      - sqc_rustfs_data:/data
+    networks:
+      default: {}
+      dokploy-network:
+        aliases:
+          - sqc-rustfs
+
+volumes:
+  sqc_rustfs_data:
+
+networks:
+  dokploy-network:
+    external: true
+    name: dokploy-network

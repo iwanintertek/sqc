@@ -6,14 +6,8 @@ import {
   QCStats,
   SystemStatus,
   WestgardRuleViolation,
-  FrequencyReminderItem,
-  SheetConnectionConfig
+  FrequencyReminderItem
 } from './types/sqc';
-import {
-  INITIAL_BASELINE_LIMITS,
-  INITIAL_DAILY_POINTS,
-  INITIAL_ANALYSIS_LIST
-} from './data/mockData';
 import {
   calculateQCStats,
   checkWestgardRules,
@@ -24,11 +18,6 @@ import {
   buildFrequencyItems,
   getStatsForParam as sharedGetStatsForParam
 } from './utils/sqcAnalysis';
-import {
-  parseBaselineCSV,
-  parseDailyCSV,
-  parseAnalysisListCSV
-} from './utils/csvParser';
 import { Header } from './components/Header';
 import { SidebarFilter } from './components/SidebarFilter';
 import { AuthModal, AuthUser } from './components/AuthModal';
@@ -55,90 +44,41 @@ export function App() {
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
 
   // ==========================================
-  // 2. Database & Sync States
+  // 2. Data QC (PostgreSQL di server)
   // ==========================================
-  // Konfigurasi Google Sheets disimpan di server (GET/PUT /api/config); nilai awal di bawah hanya placeholder.
-  const [sheetConfig, setSheetConfig] = useState<SheetConnectionConfig>(() => {
-    return {
-      spreadsheetUrl: '',
-      appsScriptUrl: '',
-      baselineSheetName: 'Initial Control Limit Establishment',
-      dailySheetName: 'Daily Analysis Result',
-      analysisListSheetName: 'Analysis List',
-      lastSyncTime: null
-    };
-  });
-
+  const [lastSyncTime, setLastSyncTime] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [isGoogleSheetConnected, setIsGoogleSheetConnected] = useState(false);
+  const [isDbConnected, setIsDbConnected] = useState(false);
 
-  // Raw Datasets (Baseline, Daily, Analysis List)
-  const [baselineLimits, setBaselineLimits] = useState<BaselineLimit[]>(INITIAL_BASELINE_LIMITS);
-  const [dailyPoints, setDailyPoints] = useState<QCDataPoint[]>(INITIAL_DAILY_POINTS);
-  const [analysisList, setAnalysisList] = useState<AnalysisItem[]>(INITIAL_ANALYSIS_LIST);
+  const [baselineLimits, setBaselineLimits] = useState<BaselineLimit[]>([]);
+  const [dailyPoints, setDailyPoints] = useState<QCDataPoint[]>([]);
+  const [analysisList, setAnalysisList] = useState<AnalysisItem[]>([]);
 
   // ==========================================
-  // 3. Google Sheets Sync Function
+  // 3. Muat dataset dari server
   // ==========================================
-  const syncWithGoogleSheets = async (targetConfig?: SheetConnectionConfig): Promise<boolean> => {
-    const configToUse = targetConfig || sheetConfig;
-    if (!configToUse.spreadsheetUrl || configToUse.spreadsheetUrl.trim() === '') {
-      setIsGoogleSheetConnected(false);
-      return false;
-    }
-
+  const loadDataset = async (): Promise<boolean> => {
     setIsSyncing(true);
-
     try {
-      // 1. Fetch Baseline Sheet
-      const baselineUrl = `/api/fetch-sheet?url=${encodeURIComponent(
-        configToUse.spreadsheetUrl
-      )}&sheet=${encodeURIComponent(configToUse.baselineSheetName || 'Initial Control Limit Establishment')}`;
-      const resBaseline = await fetch(baselineUrl);
-      if (resBaseline.status === 401) {
+      const res = await fetch('/api/dataset');
+      if (res.status === 401) {
         setCurrentUser(null);
         return false;
       }
-      if (resBaseline.ok) {
-        const json = await resBaseline.json();
-        if (json.csv) {
-          const parsed = parseBaselineCSV(json.csv);
-          if (parsed.length > 0) setBaselineLimits(parsed);
-        }
+      if (!res.ok) {
+        setIsDbConnected(false);
+        return false;
       }
-
-      // 2. Fetch Daily Analysis Sheet
-      const dailyUrl = `/api/fetch-sheet?url=${encodeURIComponent(
-        configToUse.spreadsheetUrl
-      )}&sheet=${encodeURIComponent(configToUse.dailySheetName || 'Daily Analysis Result')}`;
-      const resDaily = await fetch(dailyUrl);
-      if (resDaily.ok) {
-        const json = await resDaily.json();
-        if (json.csv) {
-          const parsed = parseDailyCSV(json.csv);
-          if (parsed.length > 0) setDailyPoints(parsed);
-        }
-      }
-
-      // 3. Fetch Analysis List Sheet
-      const listUrl = `/api/fetch-sheet?url=${encodeURIComponent(
-        configToUse.spreadsheetUrl
-      )}&sheet=${encodeURIComponent(configToUse.analysisListSheetName || 'Analysis List')}`;
-      const resList = await fetch(listUrl);
-      if (resList.ok) {
-        const json = await resList.json();
-        if (json.csv) {
-          const parsed = parseAnalysisListCSV(json.csv);
-          if (parsed.length > 0) setAnalysisList(parsed);
-        }
-      }
-
-      const syncTime = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-      setSheetConfig((prev) => ({ ...prev, lastSyncTime: syncTime }));
-      setIsGoogleSheetConnected(true);
+      const json = await res.json();
+      setBaselineLimits(json.baselineLimits || []);
+      setDailyPoints(json.dailyPoints || []);
+      setAnalysisList(json.analysisList || []);
+      setIsDbConnected(!json.stale);
+      setLastSyncTime(new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
       return true;
     } catch (err) {
-      console.error('Error syncing Google Sheets:', err);
+      console.error('Gagal memuat data QC:', err);
+      setIsDbConnected(false);
       return false;
     } finally {
       setIsSyncing(false);
@@ -156,81 +96,12 @@ export function App() {
       });
   }, []);
 
-  // Setelah login: ambil konfigurasi dari server lalu sinkronkan
+  // Setelah login: muat data QC
   useEffect(() => {
     if (!currentUser) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch('/api/config');
-        if (res.status === 401) {
-          setCurrentUser(null);
-          return;
-        }
-        if (!res.ok) return;
-        const json = await res.json();
-        let serverConfig: SheetConnectionConfig = { ...json.config, lastSyncTime: null };
-
-        // Migrasi satu kali: konfigurasi lama yang dulu tersimpan di browser admin dipindah ke server
-        // bila server belum pernah dikonfigurasi.
-        const legacy = localStorage.getItem('sqc_sheet_config');
-        if (legacy && currentUser.role === 'admin' && !json.updated_at && !serverConfig.spreadsheetUrl) {
-          try {
-            const old = JSON.parse(legacy);
-            if (old && old.spreadsheetUrl) {
-              const put = await fetch('/api/config', {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(old)
-              });
-              if (put.ok) serverConfig = { ...(await put.json()).config, lastSyncTime: null };
-            }
-          } catch (e) {}
-        }
-        if (legacy) localStorage.removeItem('sqc_sheet_config');
-
-        if (cancelled) return;
-        setSheetConfig(serverConfig);
-        if (serverConfig.spreadsheetUrl) {
-          syncWithGoogleSheets(serverConfig);
-        }
-      } catch (e) {
-        console.error('Gagal memuat konfigurasi server:', e);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+    localStorage.removeItem('sqc_sheet_config');
+    loadDataset();
   }, [currentUser?.id]);
-
-  // Save new configuration handler (admin saja; ditegakkan di server)
-  const handleSaveConfig = async (newConfig: SheetConnectionConfig): Promise<boolean> => {
-    try {
-      const res = await fetch('/api/config', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newConfig)
-      });
-      const json = await res.json().catch(() => ({}));
-      if (res.status === 401) {
-        setCurrentUser(null);
-        return false;
-      }
-      if (!res.ok) {
-        alert(json.error || 'Gagal menyimpan konfigurasi.');
-        return false;
-      }
-      const saved: SheetConnectionConfig = { ...json.config, lastSyncTime: sheetConfig.lastSyncTime };
-      setSheetConfig(saved);
-      if (saved.spreadsheetUrl) {
-        syncWithGoogleSheets(saved);
-      }
-      return true;
-    } catch (e) {
-      alert('Gagal menyimpan konfigurasi ke server.');
-      return false;
-    }
-  };
 
   // ==========================================
   // 4. Cascading Filter Logic
@@ -370,38 +241,54 @@ export function App() {
   // 7. Data Point Addition Handler
   // ==========================================
   const handleAddDataPoint = async (newPoint: QCDataPoint): Promise<boolean> => {
-    // 1. If Apps Script URL exists, send POST JSON (mode: no-cors)
-    if (sheetConfig.appsScriptUrl && sheetConfig.appsScriptUrl.trim() !== '') {
-      try {
-        await fetch(sheetConfig.appsScriptUrl, {
-          method: 'POST',
-          mode: 'no-cors',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            date: newPoint.date,
-            department: newPoint.department,
-            sample: newPoint.sample,
-            parameter: newPoint.parameter,
-            value: newPoint.value,
-            analyst: newPoint.analyst,
-            notes: newPoint.notes
-          })
-        });
-
-        // Trigger Google Sheets sync after delay
-        setTimeout(() => {
-          syncWithGoogleSheets();
-        }, 1500);
-      } catch (err) {
-        console.warn('Apps Script POST failed or blocked, falling back to local addition:', err);
+    try {
+      const res = await fetch('/api/results', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          date: newPoint.date,
+          department: newPoint.department,
+          sample: newPoint.sample,
+          parameter: newPoint.parameter,
+          value: newPoint.value,
+          analyst: newPoint.analyst,
+          notes: newPoint.notes
+        })
+      });
+      if (res.status === 401) {
+        setCurrentUser(null);
+        return false;
       }
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        alert(json.error || 'Gagal menyimpan hasil QC.');
+        return false;
+      }
+      await loadDataset();
+      return true;
+    } catch (err) {
+      console.error('Gagal menyimpan hasil QC:', err);
+      return false;
     }
+  };
 
-    // 2. Add to local state immediately so user sees it instantly
-    setDailyPoints((prev) => [...prev, newPoint]);
-    return true;
+  const handleDeleteDataPoint = async (point: QCDataPoint): Promise<void> => {
+    if (!window.confirm(`Hapus hasil ${point.value} tanggal ${point.date} (Run #${point.runNumber})? Tindakan ini tidak dapat dibatalkan.`)) return;
+    try {
+      const res = await fetch(`/api/results/${encodeURIComponent(point.id)}`, { method: 'DELETE' });
+      if (res.status === 401) {
+        setCurrentUser(null);
+        return;
+      }
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        alert(json.error || 'Gagal menghapus data.');
+        return;
+      }
+      await loadDataset();
+    } catch (err) {
+      alert('Gagal menghapus data.');
+    }
   };
 
   // ==========================================
@@ -449,10 +336,10 @@ export function App() {
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-slate-100 flex flex-col font-sans">
       {/* Global Header */}
       <Header
-        lastSyncTime={sheetConfig.lastSyncTime}
+        lastSyncTime={lastSyncTime}
         isSyncing={isSyncing}
-        isGoogleSheetConnected={isGoogleSheetConnected}
-        onSync={() => syncWithGoogleSheets()}
+        isConnected={isDbConnected}
+        onSync={() => loadDataset()}
         onOpenPdfModal={() => setIsPdfModalOpen(true)}
         onLogout={handleLogout}
         currentUser={currentUser}
@@ -476,7 +363,6 @@ export function App() {
             onSelectParameter={setSelectedParameter}
             stats={activeStats}
             systemStatus={activeSystemStatus}
-            spreadsheetUrl={sheetConfig.spreadsheetUrl}
           />
 
           {/* Main Content Area */}
@@ -488,7 +374,7 @@ export function App() {
                 statsByParam={statsByParam}
                 dailyPointsByParam={dailyPointsByParam}
                 frequencyItems={frequencyItems}
-                lastSyncTime={sheetConfig.lastSyncTime}
+                lastSyncTime={lastSyncTime}
                 onSelectAndNavigateToChart={handleSelectAndNavigateToChart}
                 onNavigateToInput={handleNavigateToInput}
               />
@@ -514,7 +400,6 @@ export function App() {
                 sample={selectedSample}
                 parameter={selectedParameter}
                 stats={activeStats}
-                appsScriptUrl={sheetConfig.appsScriptUrl}
                 onAddDataPoint={handleAddDataPoint}
                 onNavigateToChart={() => setActiveTab('charts')}
               />
@@ -529,22 +414,12 @@ export function App() {
                 stats={activeStats}
                 pointViolations={activePointViolations}
                 onOpenPdfModal={() => setIsPdfModalOpen(true)}
+                onDeletePoint={isAdmin ? handleDeleteDataPoint : undefined}
               />
             )}
 
             {activeTab === 'settings' && isAdmin && (
-              <SettingsTab
-                config={sheetConfig}
-                onSaveConfig={handleSaveConfig}
-                onTestConnection={async (url, baseSheet, dailySheet) => {
-                  return await syncWithGoogleSheets({
-                    ...sheetConfig,
-                    spreadsheetUrl: url,
-                    baselineSheetName: baseSheet,
-                    dailySheetName: dailySheet
-                  });
-                }}
-              />
+              <SettingsTab onDataChanged={loadDataset} />
             )}
           </div>
         </div>

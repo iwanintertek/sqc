@@ -1,6 +1,6 @@
 # Lab Control Chart — Statistical Quality Control (SQC) System
 
-Sistem Pemantauan Peta Kendali Kualitas Mutu Laboratorium (*Statistical Quality Control / SQC*) Full-Stack yang terintegrasi secara real-time dengan Google Sheets, dilengkapi Grafik Levey-Jennings interaktif, evaluasi otomatis multi-aturan Westgard, pengingat frekuensi pengujian berkala, dan generator formulir rekaman mutu PDF standar ISO/IEC 17025.
+Sistem Pemantauan Peta Kendali Kualitas Mutu Laboratorium (*Statistical Quality Control / SQC*) Full-Stack dengan database PostgreSQL dan penyimpanan objek RustFS, dilengkapi Grafik Levey-Jennings interaktif, evaluasi otomatis multi-aturan Westgard, pengingat frekuensi pengujian berkala, dan generator formulir rekaman mutu PDF standar ISO/IEC 17025.
 
 ---
 
@@ -41,7 +41,7 @@ Sistem Pemantauan Peta Kendali Kualitas Mutu Laboratorium (*Statistical Quality 
 5. **Perekaman Hasil QC Baru**:
    - Form input cepat terisi otomatis dari seleksi filter aktif.
    - Prediksi instan Z-score sebelum disimpan.
-   - Sinkronisasi Webhook Google Apps Script (`mode: no-cors`) dengan fallback otomatis ke Simulasi Lokal.
+   - Hasil disimpan langsung ke database server (`POST /api/results`); admin dapat menghapus hasil yang salah dari Log Audit.
 
 6. **Log Audit Data Mentah**:
    - Tabel riwayat run pengujian lengkap dengan filter status dan pencarian analis.
@@ -50,7 +50,7 @@ Sistem Pemantauan Peta Kendali Kualitas Mutu Laboratorium (*Statistical Quality 
 7. **Keamanan & Proteksi Otorisasi**:
    - Login diverifikasi di server (`/api/auth/login`), password di-hash scrypt, sesi berupa cookie httpOnly bertanda tangan HMAC (berlaku 12 jam). Tidak ada kredensial bawaan.
    - Peran: `admin` (Administrator QC), `analis` (Analis QC), `viewer` (Peninjau). Tab Pengaturan hanya untuk admin (ditegakkan di server); tab Input QC disembunyikan untuk viewer.
-   - Konfigurasi Google Sheets disimpan di server (`DATA_DIR/settings.json`), bukan di browser.
+   - Semua data (pengguna, jurnal notifikasi, data QC) disimpan di PostgreSQL, bukan di browser.
    - Pembatasan percobaan login gagal (per IP & per akun, 15 menit).
 
 ---
@@ -84,20 +84,39 @@ npm start
 - Domain utama: `https://petro-sqc.vectorsync.web.id` (Dokploy app `sqc-web`, di belakang Cloudflare).
 - Domain lama `sqc.vector-intertek.web.id` tetap terpasang di Dokploy; `server.ts` menjawab request ke domain itu dengan redirect permanen **301** ke domain baru (path & query ikut). Atur lewat env `PUBLIC_HOST` dan `OLD_HOSTS` (dipisah koma). Fitur Redirect Dokploy tidak dipakai karena Traefik menjawab 308.
 
+### Penyimpanan Data
+
+| Komponen | Isi |
+|---|---|
+| PostgreSQL (`DATABASE_URL`) | Tabel `analysis_items` (daftar parameter), `baseline_results` (data penetapan batas kendali awal → mean/SD/CV dihitung server), `qc_results` (hasil QC harian), `app_documents` (pengguna, jurnal notifikasi Command Center). Skema dibuat otomatis saat start. |
+| RustFS / S3 (`S3_*`) | `imports/<jenis>/…csv` — arsip setiap file CSV yang diimpor; `backups/sqc-…json.gz` — cadangan seluruh database (otomatis harian, 30 terakhir disimpan, bisa dibuat/unduh manual di tab Pengaturan). |
+
+Google Sheets / Apps Script tidak dipakai lagi. Data dari spreadsheet "SQC 2.0" dimigrasikan pada 2026-12-20 lewat fitur **Impor CSV** (tab Pengaturan, admin), yang juga bisa dipakai untuk impor massal berikutnya (`POST /api/admin/import?kind=analysis|baseline|daily&mode=replace|append`, body `text/csv`).
+
+Saat start pertama dengan database kosong, file lama `DATA_DIR/users.json` dan `DATA_DIR/hub-journal.json` (bila ada) diimpor otomatis ke database.
+
 ### Variabel Lingkungan
 
 | Variabel | Wajib | Keterangan |
 |---|---|---|
+| `DATABASE_URL` | Ya | Koneksi PostgreSQL, mis. `postgres://sqc_app:…@sqc-db-p0gskn:5432/sqc`. |
+| `S3_ENDPOINT` / `S3_BUCKET` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` | Disarankan | RustFS untuk arsip impor & cadangan (mis. `http://sqc-rustfs:9000`, bucket `sqc`). `S3_REGION` opsional (default `us-east-1`). Tanpa ini cadangan nonaktif. |
+| `BACKUP_KEEP` | Tidak | Jumlah cadangan yang disimpan (default 30). |
 | `SESSION_SECRET` | Ya (production) | Minimal 32 karakter; kunci tanda tangan cookie sesi. |
 | `INITIAL_ADMIN_USERNAME` / `INITIAL_ADMIN_PASSWORD` | Saat pertama kali | Membuat admin pertama jika belum ada pengguna (password ≥ 8 karakter). |
-| `DATA_DIR` | Tidak | Folder data persisten (default `./data` → `/app/data` di Docker). Pasang sebagai volume. |
+| `DATA_DIR` | Tidak | Folder data lama (hanya dibaca untuk migrasi satu kali pengguna/jurnal). |
 | `HUB_KEY` | Tidak | Mengaktifkan connector Command Center di `/hub-api/v1` (+ pemindaian notifikasi tiap 10 menit). |
 | `PUBLIC_URL` | Tidak | URL publik untuk tautan notifikasi (default `https://petro-sqc.vectorsync.web.id`). |
 | `TRUST_PROXY` | Tidak | Nilai `trust proxy` Express (default `loopback, linklocal, uniquelocal`). |
 
+### Infrastruktur Dokploy (project `sqc`)
+- `sqc-web` — aplikasi ini (Dockerfile, auto-deploy dari GitHub).
+- `sqc-db` — PostgreSQL 16 (host internal `sqc-db-p0gskn`).
+- `sqc-rustfs` — compose RustFS dari [deploy/rustfs-compose.yml](deploy/rustfs-compose.yml); API S3 hanya di jaringan internal `dokploy-network` sebagai `sqc-rustfs:9000`.
+
 ### Docker
 ```bash
 docker build -t lab-control-chart .
-docker run -p 3000:3000 -v sqc-data:/app/data \
+docker run -p 3000:3000 -e DATABASE_URL=postgres://... \
   -e SESSION_SECRET=... -e INITIAL_ADMIN_USERNAME=... -e INITIAL_ADMIN_PASSWORD=... lab-control-chart
 ```

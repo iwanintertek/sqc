@@ -7,7 +7,6 @@ interface DataInputTabProps {
   sample: string;
   parameter: string;
   stats: QCStats;
-  appsScriptUrl?: string;
   onAddDataPoint: (newPoint: QCDataPoint) => Promise<boolean>;
   onNavigateToChart: () => void;
 }
@@ -17,7 +16,6 @@ export const DataInputTab: React.FC<DataInputTabProps> = ({
   sample,
   parameter,
   stats,
-  appsScriptUrl,
   onAddDataPoint,
   onNavigateToChart
 }) => {
@@ -66,16 +64,14 @@ export const DataInputTab: React.FC<DataInputTabProps> = ({
       if (ok) {
         setSubmitStatus({
           type: 'success',
-          message: appsScriptUrl
-            ? 'Data berhasil dikirim ke Google Sheets dan terplot di grafik SQC!'
-            : 'Data berhasil disimulasikan secara lokal dan langsung terplot di grafik!'
+          message: 'Data berhasil disimpan ke database dan terplot di grafik SQC!'
         });
         setValueStr('');
         setNotes('');
       } else {
         setSubmitStatus({
           type: 'error',
-          message: 'Gagal menambahkan data. Periksa koneksi internet atau server proxy.'
+          message: 'Gagal menyimpan data ke database. Periksa koneksi lalu coba lagi.'
         });
       }
     } catch (err: any) {
@@ -263,15 +259,7 @@ export const DataInputTab: React.FC<DataInputTabProps> = ({
         <div className="p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-[11px] text-indigo-300 flex items-start gap-2">
           <Info className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
           <span>
-            {appsScriptUrl ? (
-              <>
-                Koneksi Google Apps Script Webhook aktif. Data akan langsung terkirim dan tersimpan ke Google Sheets.
-              </>
-            ) : (
-              <>
-                <strong>Mode Simulasi Lokal:</strong> Apps Script Webhook belum dikonfigurasi di Pengaturan. Data akan langsung terplot di grafik sesi ini tanpa mengubah Google Sheets.
-              </>
-            )}
+            Data tersimpan di database server SQC dan langsung dipakai untuk evaluasi Westgard semua pengguna.
           </span>
         </div>
 

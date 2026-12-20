@@ -1,34 +1,39 @@
-// Penyimpanan JSON sederhana tanpa dependensi di DATA_DIR.
-// - Seluruh isi file dimuat ke memori saat start.
-// - Setiap perubahan ditulis atomik: file sementara + fsync + rename, dan diserialisasi (satu per satu).
+// Dokumen JSON kecil (pengguna, pengaturan, jurnal notifikasi) yang disimpan di tabel PostgreSQL app_documents.
+// - Isi dokumen dimuat ke memori saat start; get() membaca dari memori.
+// - update() diserialisasi (satu per satu) dan baru mengganti data di memori setelah tersimpan di database.
+// - Migrasi satu kali: jika dokumen belum ada di database tetapi file lama DATA_DIR/<key>.json ada, isinya diimpor.
 import fs from 'node:fs';
 import path from 'node:path';
+import { pool } from './db';
 
 export const DATA_DIR = path.resolve(process.env.DATA_DIR || './data');
 
-export function ensureDataDir(): void {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-}
-
-export class JsonStore<T> {
-  private data: T;
+export class DocStore<T> {
   private queue: Promise<unknown> = Promise.resolve();
-  readonly file: string;
 
-  constructor(name: string, defaults: () => T) {
-    this.file = path.join(DATA_DIR, name);
-    if (fs.existsSync(this.file)) {
-      const raw = fs.readFileSync(this.file, 'utf8');
+  private constructor(readonly key: string, private data: T) {}
+
+  static async open<T>(key: string, defaults: () => T): Promise<DocStore<T>> {
+    const { rows } = await pool.query('SELECT data FROM app_documents WHERE key = $1', [key]);
+    if (rows.length) return new DocStore<T>(key, rows[0].data as T);
+
+    let initial = defaults();
+    const legacyFile = path.join(DATA_DIR, `${key}.json`);
+    if (fs.existsSync(legacyFile)) {
       try {
-        this.data = JSON.parse(raw) as T;
-      } catch (e) {
-        // Jangan menimpa file rusak diam-diam: berhenti agar admin bisa memeriksa.
-        throw new Error(`File data rusak (JSON tidak valid): ${this.file}`);
+        initial = JSON.parse(fs.readFileSync(legacyFile, 'utf8')) as T;
+        console.log(`[SQC Store] Mengimpor ${legacyFile} ke database (dokumen "${key}").`);
+      } catch {
+        throw new Error(`File data lama rusak (JSON tidak valid): ${legacyFile}`);
       }
-    } else {
-      this.data = defaults();
-      this.writeSync(this.data);
     }
+    // ON CONFLICT: bila dua proses start bersamaan, yang pertama menang lalu dibaca ulang.
+    await pool.query(
+      'INSERT INTO app_documents (key, data) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING',
+      [key, JSON.stringify(initial)]
+    );
+    const again = await pool.query('SELECT data FROM app_documents WHERE key = $1', [key]);
+    return new DocStore<T>(key, again.rows[0].data as T);
   }
 
   /** Salinan baca (jangan dimutasi langsung; gunakan update). */
@@ -38,36 +43,22 @@ export class JsonStore<T> {
 
   /**
    * Ubah data secara serial. `fn` menerima salinan (deep clone) dan boleh memutasinya / mengembalikan nilai.
-   * Data di memori baru diganti setelah file berhasil ditulis.
+   * Data di memori baru diganti setelah database berhasil ditulis.
    */
   update<R>(fn: (draft: T) => R): Promise<R> {
     const run = async () => {
       const draft = structuredClone(this.data);
       const result = fn(draft);
-      await this.writeAtomic(draft);
+      await pool.query(
+        `INSERT INTO app_documents (key, data, updated_at) VALUES ($1, $2, now())
+         ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, updated_at = now()`,
+        [this.key, JSON.stringify(draft)]
+      );
       this.data = draft;
       return result;
     };
     const p = this.queue.then(run, run);
     this.queue = p.catch(() => undefined);
     return p;
-  }
-
-  private writeSync(value: T): void {
-    const tmp = `${this.file}.${process.pid}.${Date.now()}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(value, null, 2), { mode: 0o600 });
-    fs.renameSync(tmp, this.file);
-  }
-
-  private async writeAtomic(value: T): Promise<void> {
-    const tmp = `${this.file}.${process.pid}.${Date.now()}.tmp`;
-    const fh = await fs.promises.open(tmp, 'w', 0o600);
-    try {
-      await fh.writeFile(JSON.stringify(value, null, 2), 'utf8');
-      await fh.sync();
-    } finally {
-      await fh.close();
-    }
-    await fs.promises.rename(tmp, this.file);
   }
 }

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Filter, Layers, TestTube2, Sliders, ExternalLink, ShieldCheck, AlertTriangle, AlertOctagon } from 'lucide-react';
+import { Filter, Layers, TestTube2, Sliders, ShieldCheck, AlertTriangle, AlertOctagon } from 'lucide-react';
 import { QCStats, SystemStatus } from '../types/sqc';
 
 interface SidebarFilterProps {
@@ -17,7 +17,6 @@ interface SidebarFilterProps {
 
   stats: QCStats;
   systemStatus: SystemStatus;
-  spreadsheetUrl?: string;
 }
 
 export const SidebarFilter: React.FC<SidebarFilterProps> = ({
@@ -31,8 +30,7 @@ export const SidebarFilter: React.FC<SidebarFilterProps> = ({
   selectedParameter,
   onSelectParameter,
   stats,
-  systemStatus,
-  spreadsheetUrl
+  systemStatus
 }) => {
   return (
     <aside className="w-full lg:w-72 shrink-0 space-y-4">
@@ -163,20 +161,6 @@ export const SidebarFilter: React.FC<SidebarFilterProps> = ({
           </div>
         </div>
 
-        {/* Google Sheets Link */}
-        {spreadsheetUrl && (
-          <div className="pt-1">
-            <a
-              href={spreadsheetUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-semibold transition-all group"
-            >
-              <span>Buka Google Sheets</span>
-              <ExternalLink className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
-            </a>
-          </div>
-        )}
       </div>
     </aside>
   );

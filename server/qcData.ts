@@ -1,0 +1,455 @@
+// Data QC di PostgreSQL: baca dataset, tambah/hapus hasil, impor CSV (diarsipkan ke RustFS), dan cadangan ke RustFS.
+import zlib from 'node:zlib';
+import { promisify } from 'node:util';
+import { pool, withTransaction } from './db';
+import { storageEnabled, putObject, listObjects, deleteObject, ensureBucket } from './storage';
+import { parseCSVToRows } from '../src/utils/csvParser';
+import type { SQCDataset } from '../src/utils/sqcAnalysis';
+import type { AnalysisItem, BaselineLimit, QCDataPoint } from '../src/types/sqc';
+
+const gzip = promisify(zlib.gzip);
+
+export interface LoadedDataset {
+  dataset: SQCDataset;
+  source: 'database';
+  /** Identitas sumber data; jika berubah, jurnal notifikasi di-seed ulang tanpa notifikasi. */
+  sourceId: string;
+  fetchedAt: string;
+}
+
+const CACHE_MS = 5 * 60 * 1000;
+const round = (n: number, d: number) => Number(n.toFixed(d));
+
+// ---------- Validasi bersama ----------
+const ISO_DATE = /^(\d{4})-(\d{1,2})-(\d{1,2})$/;
+const MDY_DATE = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s.*)?$/;
+
+/** 'YYYY-MM-DD' atau 'M/D/YYYY' (format ekspor Google Sheets) → 'YYYY-MM-DD'; null jika tidak valid. */
+export function normalizeDate(raw: unknown): string | null {
+  const s = String(raw ?? '').trim();
+  let y: number, m: number, d: number;
+  let r = s.match(ISO_DATE);
+  if (r) [y, m, d] = [Number(r[1]), Number(r[2]), Number(r[3])];
+  else if ((r = s.match(MDY_DATE))) [m, d, y] = [Number(r[1]), Number(r[2]), Number(r[3])];
+  else return null;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  if (y < 1990 || y > 2100) return null;
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+/** Angka dengan titik atau koma desimal ("12,5" / "12.5"); null jika kosong/tidak valid. */
+export function parseValue(raw: unknown): number | null {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
+  const s = String(raw ?? '').trim().replace(/\s+/g, '').replace(/,/g, '.');
+  if (!s || !/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(s)) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+const text = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
+
+// ---------- Dataset ----------
+async function loadFromDb(): Promise<SQCDataset> {
+  const [items, limits, results] = await Promise.all([
+    pool.query(`SELECT department, sample, parameter, frequency FROM analysis_items ORDER BY department, sample, parameter`),
+    pool.query(`
+      SELECT department, sample, parameter, avg(value) AS mean, coalesce(stddev_samp(value), 0) AS sd, count(*)::int AS n
+      FROM baseline_results GROUP BY department, sample, parameter ORDER BY department, sample, parameter`),
+    pool.query(`
+      SELECT id, department, sample, parameter, test_date, value, analyst, notes
+      FROM qc_results ORDER BY department, sample, parameter, test_date, id`)
+  ]);
+
+  const analysisList: AnalysisItem[] = items.rows.map((r) => ({
+    department: r.department,
+    sample: r.sample,
+    parameter: r.parameter,
+    frequency: r.frequency
+  }));
+
+  const baselineLimits: BaselineLimit[] = limits.rows.map((r) => {
+    const mean = Number(r.mean);
+    const sd = Number(r.sd);
+    return {
+      department: r.department,
+      sample: r.sample,
+      parameter: r.parameter,
+      mean: round(mean, 4),
+      sd: round(sd, 4),
+      cv: mean !== 0 ? round((sd / Math.abs(mean)) * 100, 2) : 0,
+      count: r.n
+    };
+  });
+
+  // Nomor run berurutan per parameter (kronologis).
+  const runs = new Map<string, number>();
+  const dailyPoints: QCDataPoint[] = results.rows.map((r) => {
+    const key = `${r.department}__${r.sample}__${r.parameter}`;
+    const run = (runs.get(key) || 0) + 1;
+    runs.set(key, run);
+    return {
+      id: `r-${r.id}`,
+      runNumber: run,
+      date: r.test_date,
+      department: r.department,
+      sample: r.sample,
+      parameter: r.parameter,
+      value: Number(r.value),
+      analyst: r.analyst,
+      notes: r.notes
+    };
+  });
+
+  return { baselineLimits, dailyPoints, analysisList };
+}
+
+// ---------- Impor CSV ----------
+export type ImportKind = 'analysis' | 'baseline' | 'daily';
+export const IMPORT_KINDS: ImportKind[] = ['analysis', 'baseline', 'daily'];
+
+const norm = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, '');
+/** Cocokkan header persis (setelah dinormalisasi), agar mis. "Tested by" tidak tertangkap sebagai "sd". */
+function col(headers: string[], names: string[]): number {
+  const n = headers.map(norm);
+  for (const name of names) {
+    const i = n.indexOf(norm(name));
+    if (i !== -1) return i;
+  }
+  return -1;
+}
+
+const COLS = {
+  department: ['departemen', 'department', 'dept'],
+  sample: ['sample', 'sampel'],
+  parameter: ['parameter', 'analit', 'analyte'],
+  date: ['date', 'tanggal', 'tgl'],
+  value: ['result', 'hasil', 'value', 'nilai'],
+  analyst: ['tested by', 'analis', 'analyst', 'diuji oleh', 'operator'],
+  notes: ['notes', 'catatan', 'keterangan'],
+  frequency: ['frequency', 'frekuensi'],
+  testMethod: ['test name & number', 'test name', 'metode'],
+  equipmentId: ['equipment id', 'alat'],
+  property: ['property'],
+  units: ['units', 'unit', 'satuan'],
+  implementationDate: ['implementation date'],
+  qcSampleId: ['qc sample id']
+};
+
+export interface ImportReport {
+  kind: ImportKind;
+  mode: 'replace' | 'append';
+  total_rows: number;
+  imported: number;
+  skipped: number;
+  skipped_rows: { row: number; reason: string }[];
+  duplicate_rows: number;
+  archive_key: string | null;
+}
+
+interface ParsedResult {
+  department: string;
+  sample: string;
+  parameter: string;
+  test_date: string;
+  value: number;
+  analyst: string;
+  notes: string;
+}
+interface ParsedItem {
+  department: string;
+  sample: string;
+  parameter: string;
+  frequency: string;
+  test_method: string;
+  equipment_id: string;
+  property: string;
+  units: string;
+  implementation_date: string | null;
+  qc_sample_id: string;
+}
+
+function parseImport(kind: ImportKind, csv: string) {
+  const rows = parseCSVToRows(csv);
+  if (rows.length < 2) throw Object.assign(new Error('File CSV kosong atau hanya berisi header.'), { status: 400 });
+  const h = rows[0];
+  const idx = Object.fromEntries(Object.entries(COLS).map(([k, names]) => [k, col(h, names)])) as Record<keyof typeof COLS, number>;
+  const required: (keyof typeof COLS)[] = ['department', 'sample', 'parameter'];
+  if (kind !== 'analysis') required.push('date', 'value');
+  const missing = required.filter((k) => idx[k] === -1);
+  if (missing.length) {
+    throw Object.assign(new Error(`Kolom wajib tidak ditemukan di header CSV: ${missing.join(', ')}.`), { status: 400 });
+  }
+  const get = (r: string[], k: keyof typeof COLS, max = 200) => (idx[k] === -1 ? '' : text(r[idx[k]], max));
+
+  const skipped: { row: number; reason: string }[] = [];
+  const results: ParsedResult[] = [];
+  const items: ParsedItem[] = [];
+  let duplicates = 0;
+  const seen = new Set<string>();
+
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i];
+    const rowNo = i + 1;
+    const department = get(r, 'department', 120);
+    const sample = get(r, 'sample', 200);
+    const parameter = get(r, 'parameter', 200);
+    if (!department || !sample || !parameter) {
+      skipped.push({ row: rowNo, reason: 'Departemen/Sample/Parameter kosong' });
+      continue;
+    }
+    if (kind === 'analysis') {
+      const impl = get(r, 'implementationDate', 40);
+      items.push({
+        department,
+        sample,
+        parameter,
+        frequency: get(r, 'frequency', 40) || 'Monthly',
+        test_method: get(r, 'testMethod'),
+        equipment_id: get(r, 'equipmentId'),
+        property: get(r, 'property'),
+        units: get(r, 'units', 40),
+        implementation_date: impl ? normalizeDate(impl) : null,
+        qc_sample_id: get(r, 'qcSampleId', 80)
+      });
+      const k = `${department}\u0000${sample}\u0000${parameter}`;
+      if (seen.has(k)) duplicates++;
+      seen.add(k);
+      continue;
+    }
+    const dateRaw = get(r, 'date', 40);
+    const test_date = normalizeDate(dateRaw);
+    if (!test_date) {
+      skipped.push({ row: rowNo, reason: `Tanggal tidak valid: "${dateRaw}"` });
+      continue;
+    }
+    const valueRaw = get(r, 'value', 60);
+    const value = parseValue(valueRaw);
+    if (value === null) {
+      skipped.push({ row: rowNo, reason: valueRaw ? `Hasil bukan angka: "${valueRaw}"` : 'Hasil kosong' });
+      continue;
+    }
+    const rec = { department, sample, parameter, test_date, value, analyst: get(r, 'analyst', 120), notes: get(r, 'notes', 1000) };
+    const sig = JSON.stringify(rec);
+    if (seen.has(sig)) duplicates++;
+    seen.add(sig);
+    results.push(rec);
+  }
+  return { totalRows: rows.length - 1, results, items, skipped, duplicates };
+}
+
+// ---------- Layanan ----------
+export function createDataService() {
+  let cache: { value: LoadedDataset; at: number } | null = null;
+  let inflight: Promise<LoadedDataset> | null = null;
+  let lastError: string | null = null;
+
+  async function loadFresh(): Promise<LoadedDataset> {
+    const dataset = await loadFromDb();
+    return { dataset, source: 'database', sourceId: 'database', fetchedAt: new Date().toISOString() };
+  }
+
+  /** Dataset dengan cache 5 menit (dikosongkan setiap ada perubahan). Bila database gagal, cache lama dipakai (stale=true). */
+  async function getDataset(opts: { force?: boolean } = {}): Promise<LoadedDataset & { stale: boolean }> {
+    if (!opts.force && cache && Date.now() - cache.at < CACHE_MS) return { ...cache.value, stale: false };
+    if (!inflight) {
+      inflight = loadFresh().finally(() => {
+        inflight = null;
+      });
+    }
+    try {
+      const value = await inflight;
+      cache = { value, at: Date.now() };
+      lastError = null;
+      return { ...value, stale: false };
+    } catch (e: any) {
+      lastError = e?.message || String(e);
+      console.warn('[SQC Data] Gagal membaca database:', lastError);
+      if (cache) return { ...cache.value, stale: true };
+      throw e;
+    }
+  }
+
+  const invalidate = () => {
+    cache = null;
+  };
+
+  async function addResult(input: any, username: string): Promise<{ ok: true; point: QCDataPoint } | { ok: false; error: string }> {
+    const department = text(input?.department, 120);
+    const sample = text(input?.sample, 200);
+    const parameter = text(input?.parameter, 200);
+    const test_date = normalizeDate(input?.date);
+    const value = parseValue(input?.value);
+    const analyst = text(input?.analyst, 120);
+    const notes = text(input?.notes, 1000);
+    if (!department || !sample || !parameter) return { ok: false, error: 'Departemen, sample, dan parameter wajib diisi.' };
+    if (!test_date) return { ok: false, error: 'Tanggal tidak valid (format YYYY-MM-DD).' };
+    if (value === null) return { ok: false, error: 'Hasil pengukuran harus berupa angka.' };
+    const known = await pool.query(
+      `SELECT 1 FROM analysis_items WHERE department=$1 AND sample=$2 AND parameter=$3
+       UNION ALL SELECT 1 FROM baseline_results WHERE department=$1 AND sample=$2 AND parameter=$3
+       UNION ALL SELECT 1 FROM qc_results WHERE department=$1 AND sample=$2 AND parameter=$3 LIMIT 1`,
+      [department, sample, parameter]
+    );
+    if (!known.rowCount) return { ok: false, error: 'Parameter tidak terdaftar.' };
+    const { rows } = await pool.query(
+      `INSERT INTO qc_results (department, sample, parameter, test_date, value, analyst, notes, source, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'app',$8) RETURNING id`,
+      [department, sample, parameter, test_date, value, analyst, notes, username]
+    );
+    invalidate();
+    return {
+      ok: true,
+      point: { id: `r-${rows[0].id}`, runNumber: 0, date: test_date, department, sample, parameter, value, analyst, notes }
+    };
+  }
+
+  async function deleteResult(pointId: string): Promise<boolean> {
+    const m = String(pointId).match(/^r-(\d+)$/);
+    if (!m) return false;
+    const r = await pool.query('DELETE FROM qc_results WHERE id = $1', [m[1]]);
+    invalidate();
+    return (r.rowCount || 0) > 0;
+  }
+
+  async function importCsv(kind: ImportKind, mode: 'replace' | 'append', csv: string, username: string): Promise<ImportReport> {
+    const parsed = parseImport(kind, csv);
+    if (kind === 'analysis' ? !parsed.items.length : !parsed.results.length) {
+      throw Object.assign(new Error('Tidak ada baris valid untuk diimpor.'), { status: 400 });
+    }
+
+    // Arsipkan file asli ke RustFS dulu, supaya setiap perubahan massal punya salinan sumbernya.
+    let archiveKey: string | null = null;
+    if (storageEnabled) {
+      const ts = new Date().toISOString().replace(/[:.]/g, '-');
+      archiveKey = `imports/${kind}/${ts}-${username}.csv`;
+      await putObject(archiveKey, csv, 'text/csv; charset=utf-8');
+    }
+
+    const source = `import:${archiveKey || new Date().toISOString()}`;
+    await withTransaction(async (c) => {
+      if (kind === 'analysis') {
+        if (mode === 'replace') await c.query('DELETE FROM analysis_items');
+        for (const it of parsed.items) {
+          await c.query(
+            `INSERT INTO analysis_items (department, sample, parameter, frequency, test_method, equipment_id, property, units, implementation_date, qc_sample_id)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+             ON CONFLICT (department, sample, parameter) DO UPDATE SET
+               frequency=EXCLUDED.frequency, test_method=EXCLUDED.test_method, equipment_id=EXCLUDED.equipment_id,
+               property=EXCLUDED.property, units=EXCLUDED.units, implementation_date=EXCLUDED.implementation_date,
+               qc_sample_id=EXCLUDED.qc_sample_id`,
+            [it.department, it.sample, it.parameter, it.frequency, it.test_method, it.equipment_id, it.property, it.units, it.implementation_date, it.qc_sample_id]
+          );
+        }
+        return;
+      }
+      const table = kind === 'baseline' ? 'baseline_results' : 'qc_results';
+      if (mode === 'replace') await c.query(`DELETE FROM ${table}`);
+      // Sisipkan per 500 baris.
+      for (let i = 0; i < parsed.results.length; i += 500) {
+        const chunk = parsed.results.slice(i, i + 500);
+        const params: unknown[] = [];
+        const values = chunk.map((r, j) => {
+          params.push(r.department, r.sample, r.parameter, r.test_date, r.value, r.analyst, r.notes, source, username);
+          const b = j * 9;
+          return `($${b + 1},$${b + 2},$${b + 3},$${b + 4},$${b + 5},$${b + 6},$${b + 7},$${b + 8},$${b + 9})`;
+        });
+        await c.query(
+          `INSERT INTO ${table} (department, sample, parameter, test_date, value, analyst, notes, source, created_by) VALUES ${values.join(',')}`,
+          params
+        );
+      }
+    });
+    invalidate();
+
+    return {
+      kind,
+      mode,
+      total_rows: parsed.totalRows,
+      // Daftar parameter: baris dengan kunci sama digabung (yang terakhir menang).
+      imported: kind === 'analysis' ? parsed.items.length - parsed.duplicates : parsed.results.length,
+      skipped: parsed.skipped.length,
+      skipped_rows: parsed.skipped.slice(0, 100),
+      duplicate_rows: parsed.duplicates,
+      archive_key: archiveKey
+    };
+  }
+
+  async function counts() {
+    const { rows } = await pool.query(`
+      SELECT (SELECT count(*) FROM analysis_items)::int AS analysis_items,
+             (SELECT count(*) FROM baseline_results)::int AS baseline_results,
+             (SELECT count(*) FROM qc_results)::int AS qc_results,
+             (SELECT max(test_date) FROM qc_results) AS last_qc_date`);
+    return rows[0];
+  }
+
+  return { getDataset, lastError: () => lastError, invalidate, addResult, deleteResult, importCsv, counts };
+}
+export type DataService = ReturnType<typeof createDataService>;
+
+// ---------- Cadangan ke RustFS ----------
+const BACKUP_PREFIX = 'backups/';
+const BACKUP_KEEP = Number(process.env.BACKUP_KEEP) || 30;
+const BACKUP_EVERY_MS = 24 * 60 * 60 * 1000;
+
+export async function runBackup(reason: string): Promise<{ key: string; size: number }> {
+  const [docs, items, base, daily] = await Promise.all([
+    pool.query('SELECT key, data, updated_at FROM app_documents ORDER BY key'),
+    pool.query('SELECT * FROM analysis_items ORDER BY id'),
+    pool.query('SELECT * FROM baseline_results ORDER BY id'),
+    pool.query('SELECT * FROM qc_results ORDER BY id')
+  ]);
+  const payload = {
+    app: 'sqc',
+    format: 1,
+    created_at: new Date().toISOString(),
+    reason,
+    app_documents: docs.rows,
+    analysis_items: items.rows,
+    baseline_results: base.rows,
+    qc_results: daily.rows
+  };
+  const body = await gzip(Buffer.from(JSON.stringify(payload)));
+  const key = `${BACKUP_PREFIX}sqc-${payload.created_at.replace(/[:.]/g, '-')}.json.gz`;
+  await putObject(key, body, 'application/gzip');
+
+  const all = (await listObjects(BACKUP_PREFIX)).sort((a, b) => a.key.localeCompare(b.key));
+  for (const old of all.slice(0, Math.max(0, all.length - BACKUP_KEEP))) await deleteObject(old.key);
+  console.log(`[SQC Backup] ${key} (${body.length} byte, ${reason}).`);
+  return { key, size: body.length };
+}
+
+export async function listBackups() {
+  return (await listObjects(BACKUP_PREFIX)).sort((a, b) => b.key.localeCompare(a.key));
+}
+
+/** Cadangan otomatis: cek tiap jam, buat cadangan jika yang terakhir lebih dari 24 jam lalu. */
+export function startBackupScheduler(): void {
+  if (!storageEnabled) {
+    console.warn('[SQC Backup] RustFS belum dikonfigurasi; cadangan otomatis nonaktif.');
+    return;
+  }
+  const tick = async () => {
+    try {
+      const latest = (await listBackups())[0];
+      const age = latest?.last_modified ? Date.now() - Date.parse(latest.last_modified) : Infinity;
+      if (age >= BACKUP_EVERY_MS) await runBackup('terjadwal');
+    } catch (e: any) {
+      console.error('[SQC Backup] gagal:', e?.message || e);
+    }
+  };
+  setTimeout(() => void tick(), 60_000).unref();
+  setInterval(() => void tick(), 60 * 60 * 1000).unref();
+}
+
+export async function initStorage(): Promise<void> {
+  if (!storageEnabled) return;
+  try {
+    await ensureBucket();
+    console.log('[SQC Storage] RustFS siap.');
+  } catch (e: any) {
+    // Aplikasi tetap jalan; impor/cadangan akan melaporkan galatnya sendiri.
+    console.error('[SQC Storage] RustFS tidak dapat diakses:', e?.message || e);
+  }
+}
