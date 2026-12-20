@@ -1,38 +1,46 @@
 import React, { useState } from 'react';
-import { Lock, ShieldCheck, User, KeyRound, AlertCircle, ArrowRight } from 'lucide-react';
+import { ShieldCheck, User, KeyRound, AlertCircle, ArrowRight } from 'lucide-react';
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  name: string;
+  role: 'admin' | 'analis' | 'viewer';
+}
 
 interface AuthModalProps {
-  onLoginSuccess: (user: string) => void;
+  onLoginSuccess: (user: AuthUser) => void;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({ onLoginSuccess }) => {
-  const [username, setUsername] = useState('qc.admin');
-  const [password, setPassword] = useState('intertek2026');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  // Login diverifikasi oleh server; sesi disimpan di cookie httpOnly.
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
     setError(null);
 
-    // Simple robust authentication for lab SQC
-    setTimeout(() => {
-      if (
-        (username.trim().toLowerCase() === 'qc.admin' && password === 'intertek2026') ||
-        (username.trim().toLowerCase() === 'admin' && password === 'admin123') ||
-        (username.trim().length >= 3 && password.length >= 4)
-      ) {
-        sessionStorage.setItem('sqc_auth_session', JSON.stringify({
-          user: username.trim(),
-          loginAt: new Date().toISOString()
-        }));
-        onLoginSuccess(username.trim());
-      } else {
-        setError('Kombinasi Pengguna atau Kata Sandi salah. Gunakan default: qc.admin / intertek2026');
-        setIsLoading(false);
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: username.trim(), password })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.user) {
+        setPassword('');
+        onLoginSuccess(json.user as AuthUser);
+        return;
       }
-    }, 400);
+      setError(json.error || 'Gagal masuk. Silakan coba lagi.');
+    } catch (err) {
+      setError('Tidak dapat terhubung ke server. Periksa koneksi Anda.');
+    }
+    setIsLoading(false);
   };
 
   return (
@@ -78,7 +86,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onLoginSuccess }) => {
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="qc.admin"
+                  placeholder="nama.pengguna"
+                  autoComplete="username"
                   required
                   className="w-full pl-10 pr-3.5 py-2.5 text-xs rounded-xl bg-slate-900/80 border border-white/10 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
                 />
@@ -87,7 +96,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onLoginSuccess }) => {
 
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Kata Sandi (PIN Keamanan)
+                Kata Sandi
               </label>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
@@ -98,6 +107,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onLoginSuccess }) => {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
+                  autoComplete="current-password"
                   required
                   className="w-full pl-10 pr-3.5 py-2.5 text-xs rounded-xl bg-slate-900/80 border border-white/10 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
                 />
@@ -116,14 +126,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onLoginSuccess }) => {
             </div>
           </form>
 
-          {/* Hint Card */}
-          <div className="mt-5 p-3 rounded-xl bg-white/5 border border-white/5 text-[11px] text-slate-400">
-            <span className="font-semibold text-amber-300">Kredensial Default QC:</span>
-            <div className="flex justify-between mt-1 text-[11px] font-mono">
-              <span>User: <strong className="text-slate-200">qc.admin</strong></span>
-              <span>Pass: <strong className="text-slate-200">intertek2026</strong></span>
-            </div>
-          </div>
+          <p className="mt-5 text-[11px] text-center text-slate-500">
+            Belum punya akun atau lupa kata sandi? Hubungi Administrator QC.
+          </p>
         </div>
       </div>
     </div>

@@ -48,8 +48,10 @@ Sistem Pemantauan Peta Kendali Kualitas Mutu Laboratorium (*Statistical Quality 
    - Tombol **Unduh CSV** dan **Unduh Form PDF**.
 
 7. **Keamanan & Proteksi Otorisasi**:
-   - Gerbang login glassmorphism awal (disimpan di `sessionStorage`). Kredensial default: `qc.admin` / `intertek2026`.
-   - Proteksi PIN Administrator sebelum membuka Tab Pengaturan Database (PIN: `admin2026`).
+   - Login diverifikasi di server (`/api/auth/login`), password di-hash scrypt, sesi berupa cookie httpOnly bertanda tangan HMAC (berlaku 12 jam). Tidak ada kredensial bawaan.
+   - Peran: `admin` (Administrator QC), `analis` (Analis QC), `viewer` (Peninjau). Tab Pengaturan hanya untuk admin (ditegakkan di server); tab Input QC disembunyikan untuk viewer.
+   - Konfigurasi Google Sheets disimpan di server (`DATA_DIR/settings.json`), bukan di browser.
+   - Pembatasan percobaan login gagal (per IP & per akun, 15 menit).
 
 ---
 
@@ -82,8 +84,20 @@ npm start
 - Domain utama: `https://petro-sqc.vectorsync.web.id` (Dokploy app `sqc-web`, di belakang Cloudflare).
 - Domain lama `sqc.vector-intertek.web.id` tetap terpasang di Dokploy; `server.ts` menjawab request ke domain itu dengan redirect permanen **301** ke domain baru (path & query ikut). Atur lewat env `PUBLIC_HOST` dan `OLD_HOSTS` (dipisah koma). Fitur Redirect Dokploy tidak dipakai karena Traefik menjawab 308.
 
+### Variabel Lingkungan
+
+| Variabel | Wajib | Keterangan |
+|---|---|---|
+| `SESSION_SECRET` | Ya (production) | Minimal 32 karakter; kunci tanda tangan cookie sesi. |
+| `INITIAL_ADMIN_USERNAME` / `INITIAL_ADMIN_PASSWORD` | Saat pertama kali | Membuat admin pertama jika belum ada pengguna (password ≥ 8 karakter). |
+| `DATA_DIR` | Tidak | Folder data persisten (default `./data` → `/app/data` di Docker). Pasang sebagai volume. |
+| `HUB_KEY` | Tidak | Mengaktifkan connector Command Center di `/hub-api/v1` (+ pemindaian notifikasi tiap 10 menit). |
+| `PUBLIC_URL` | Tidak | URL publik untuk tautan notifikasi (default `https://petro-sqc.vectorsync.web.id`). |
+| `TRUST_PROXY` | Tidak | Nilai `trust proxy` Express (default `loopback, linklocal, uniquelocal`). |
+
 ### Docker
 ```bash
 docker build -t lab-control-chart .
-docker run -p 3000:3000 lab-control-chart
+docker run -p 3000:3000 -v sqc-data:/app/data \
+  -e SESSION_SECRET=... -e INITIAL_ADMIN_USERNAME=... -e INITIAL_ADMIN_PASSWORD=... lab-control-chart
 ```

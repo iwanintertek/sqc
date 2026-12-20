@@ -20,14 +20,18 @@ import {
   evaluateSystemStatus
 } from './utils/statistics';
 import {
+  buildParameterCombinations,
+  buildFrequencyItems,
+  getStatsForParam as sharedGetStatsForParam
+} from './utils/sqcAnalysis';
+import {
   parseBaselineCSV,
   parseDailyCSV,
   parseAnalysisListCSV
 } from './utils/csvParser';
 import { Header } from './components/Header';
 import { SidebarFilter } from './components/SidebarFilter';
-import { AuthModal } from './components/AuthModal';
-import { SettingsLockModal } from './components/SettingsLockModal';
+import { AuthModal, AuthUser } from './components/AuthModal';
 import { QCFormPDFModal } from './components/QCFormPDFModal';
 import { DashboardTab } from './components/tabs/DashboardTab';
 import { ChartAnalysisTab } from './components/tabs/ChartAnalysisTab';
@@ -39,20 +43,10 @@ export function App() {
   // ==========================================
   // 1. Auth & Lock States
   // ==========================================
-  const [currentUser, setCurrentUser] = useState<string | null>(() => {
-    try {
-      const saved = sessionStorage.getItem('sqc_auth_session');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        return parsed.user || 'qc.admin';
-      }
-    } catch (e) {}
-    return null;
-  });
-
-  const [isSettingsLocked, setIsSettingsLocked] = useState(true);
-  const [showSettingsLockModal, setShowSettingsLockModal] = useState(false);
-  const [pendingTabChange, setPendingTabChange] = useState<string | null>(null);
+  // Sesi login diverifikasi oleh server (cookie httpOnly); browser tidak menyimpan kredensial.
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const isAdmin = currentUser?.role === 'admin';
 
   // Active Tab state
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -63,11 +57,8 @@ export function App() {
   // ==========================================
   // 2. Database & Sync States
   // ==========================================
+  // Konfigurasi Google Sheets disimpan di server (GET/PUT /api/config); nilai awal di bawah hanya placeholder.
   const [sheetConfig, setSheetConfig] = useState<SheetConnectionConfig>(() => {
-    try {
-      const saved = localStorage.getItem('sqc_sheet_config');
-      if (saved) return JSON.parse(saved);
-    } catch (e) {}
     return {
       spreadsheetUrl: '',
       appsScriptUrl: '',
@@ -104,6 +95,10 @@ export function App() {
         configToUse.spreadsheetUrl
       )}&sheet=${encodeURIComponent(configToUse.baselineSheetName || 'Initial Control Limit Establishment')}`;
       const resBaseline = await fetch(baselineUrl);
+      if (resBaseline.status === 401) {
+        setCurrentUser(null);
+        return false;
+      }
       if (resBaseline.ok) {
         const json = await resBaseline.json();
         if (json.csv) {
@@ -139,9 +134,7 @@ export function App() {
       }
 
       const syncTime = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-      const updatedConfig = { ...configToUse, lastSyncTime: syncTime };
-      setSheetConfig(updatedConfig);
-      localStorage.setItem('sqc_sheet_config', JSON.stringify(updatedConfig));
+      setSheetConfig((prev) => ({ ...prev, lastSyncTime: syncTime }));
       setIsGoogleSheetConnected(true);
       return true;
     } catch (err) {
@@ -152,19 +145,90 @@ export function App() {
     }
   };
 
-  // Sync on startup if URL is already saved
+  // Cek sesi ke server saat aplikasi dibuka
   useEffect(() => {
-    if (sheetConfig.spreadsheetUrl) {
-      syncWithGoogleSheets();
-    }
+    fetch('/api/auth/me')
+      .then(async (res) => (res.ok ? ((await res.json()).user as AuthUser) : null))
+      .catch(() => null)
+      .then((u) => {
+        setCurrentUser(u);
+        setAuthChecked(true);
+      });
   }, []);
 
-  // Save new configuration handler
-  const handleSaveConfig = (newConfig: SheetConnectionConfig) => {
-    setSheetConfig(newConfig);
-    localStorage.setItem('sqc_sheet_config', JSON.stringify(newConfig));
-    if (newConfig.spreadsheetUrl) {
-      syncWithGoogleSheets(newConfig);
+  // Setelah login: ambil konfigurasi dari server lalu sinkronkan
+  useEffect(() => {
+    if (!currentUser) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/config');
+        if (res.status === 401) {
+          setCurrentUser(null);
+          return;
+        }
+        if (!res.ok) return;
+        const json = await res.json();
+        let serverConfig: SheetConnectionConfig = { ...json.config, lastSyncTime: null };
+
+        // Migrasi satu kali: konfigurasi lama yang dulu tersimpan di browser admin dipindah ke server
+        // bila server belum pernah dikonfigurasi.
+        const legacy = localStorage.getItem('sqc_sheet_config');
+        if (legacy && currentUser.role === 'admin' && !json.updated_at && !serverConfig.spreadsheetUrl) {
+          try {
+            const old = JSON.parse(legacy);
+            if (old && old.spreadsheetUrl) {
+              const put = await fetch('/api/config', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(old)
+              });
+              if (put.ok) serverConfig = { ...(await put.json()).config, lastSyncTime: null };
+            }
+          } catch (e) {}
+        }
+        if (legacy) localStorage.removeItem('sqc_sheet_config');
+
+        if (cancelled) return;
+        setSheetConfig(serverConfig);
+        if (serverConfig.spreadsheetUrl) {
+          syncWithGoogleSheets(serverConfig);
+        }
+      } catch (e) {
+        console.error('Gagal memuat konfigurasi server:', e);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.id]);
+
+  // Save new configuration handler (admin saja; ditegakkan di server)
+  const handleSaveConfig = async (newConfig: SheetConnectionConfig): Promise<boolean> => {
+    try {
+      const res = await fetch('/api/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newConfig)
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        setCurrentUser(null);
+        return false;
+      }
+      if (!res.ok) {
+        alert(json.error || 'Gagal menyimpan konfigurasi.');
+        return false;
+      }
+      const saved: SheetConnectionConfig = { ...json.config, lastSyncTime: sheetConfig.lastSyncTime };
+      setSheetConfig(saved);
+      if (saved.spreadsheetUrl) {
+        syncWithGoogleSheets(saved);
+      }
+      return true;
+    } catch (e) {
+      alert('Gagal menyimpan konfigurasi ke server.');
+      return false;
     }
   };
 
@@ -173,28 +237,7 @@ export function App() {
   // ==========================================
   // All combinations from analysisList + dailyPoints + baselineLimits
   const allParameterCombinations = useMemo(() => {
-    const map = new Map<string, { department: string; sample: string; parameter: string }>();
-
-    analysisList.forEach((a) => {
-      const key = `${a.department}__${a.sample}__${a.parameter}`;
-      map.set(key, { department: a.department, sample: a.sample, parameter: a.parameter });
-    });
-
-    dailyPoints.forEach((d) => {
-      const key = `${d.department}__${d.sample}__${d.parameter}`;
-      if (!map.has(key)) {
-        map.set(key, { department: d.department, sample: d.sample, parameter: d.parameter });
-      }
-    });
-
-    baselineLimits.forEach((b) => {
-      const key = `${b.department}__${b.sample}__${b.parameter}`;
-      if (!map.has(key)) {
-        map.set(key, { department: b.department, sample: b.sample, parameter: b.parameter });
-      }
-    });
-
-    return Array.from(map.values());
+    return buildParameterCombinations(analysisList, dailyPoints, baselineLimits);
   }, [analysisList, dailyPoints, baselineLimits]);
 
   // Unique Departments
@@ -266,45 +309,8 @@ export function App() {
   // 5. Statistics & Westgard Evaluation (All Params)
   // ==========================================
   // Helper to get stats for any parameter
-  const getStatsForParam = (dept: string, sample: string, param: string): QCStats => {
-    // Check if Baseline tab has pre-defined limit
-    const baseline = baselineLimits.find(
-      (b) => b.department === dept && b.sample === sample && b.parameter === param
-    );
-
-    const points = dailyPoints.filter(
-      (d) => d.department === dept && d.sample === sample && d.parameter === param
-    );
-    const pointValues = points.map((p) => p.value);
-
-    if (baseline && baseline.mean !== 0 && baseline.sd !== 0) {
-      // Use baseline mean and SD
-      const mean = baseline.mean;
-      const sd = baseline.sd;
-      const cv = baseline.cv || (mean !== 0 ? (sd / mean) * 100 : 0);
-      const min = pointValues.length > 0 ? Math.min(...pointValues) : mean - 2 * sd;
-      const max = pointValues.length > 0 ? Math.max(...pointValues) : mean + 2 * sd;
-
-      return {
-        count: pointValues.length,
-        mean: Number(mean.toFixed(4)),
-        sd: Number(sd.toFixed(4)),
-        cv: Number(cv.toFixed(2)),
-        ucl: Number((mean + 3 * sd).toFixed(4)),
-        uwl: Number((mean + 2 * sd).toFixed(4)),
-        ucl1sd: Number((mean + 1 * sd).toFixed(4)),
-        cl: Number(mean.toFixed(4)),
-        lcl1sd: Number((mean - 1 * sd).toFixed(4)),
-        lwl: Number((mean - 2 * sd).toFixed(4)),
-        lcl: Number((mean - 3 * sd).toFixed(4)),
-        min: Number(min.toFixed(4)),
-        max: Number(max.toFixed(4))
-      };
-    }
-
-    // Fallback: calculate from daily points
-    return calculateQCStats(pointValues);
-  };
+  const getStatsForParam = (dept: string, sample: string, param: string): QCStats =>
+    sharedGetStatsForParam(baselineLimits, dailyPoints, dept, sample, param);
 
   // Precomputed maps for fast access
   const statsByParam = useMemo(() => {
@@ -357,67 +363,7 @@ export function App() {
   // 6. Testing Frequency Reminders Calculation
   // ==========================================
   const frequencyItems: FrequencyReminderItem[] = useMemo(() => {
-    const today = new Date().getTime();
-
-    return allParameterCombinations.map((c) => {
-      const foundFreq = analysisList.find(
-        (a) => a.department === c.department && a.sample === c.sample && a.parameter === c.parameter
-      );
-      const freqStr = foundFreq ? foundFreq.frequency : 'Monthly';
-
-      // Map frequency to interval in days
-      let intervalDays = 30; // default Monthly
-      const lowerFreq = freqStr.toLowerCase();
-      if (lowerFreq.includes('week') && !lowerFreq.includes('2')) {
-        intervalDays = 7; // weekly
-      } else if (lowerFreq.includes('2 week') || lowerFreq.includes('bi-week')) {
-        intervalDays = 14; // 2 Weeks
-      } else if (lowerFreq.includes('month')) {
-        intervalDays = 30; // Monthly
-      } else if (lowerFreq.includes('when used') || lowerFreq.includes('setiap')) {
-        intervalDays = 60; // When used
-      }
-
-      // Find latest test date from daily points
-      const key = `${c.department}__${c.sample}__${c.parameter}`;
-      const pts = dailyPointsByParam.get(key) || [];
-
-      let lastTestDate: string | null = null;
-      let daysSinceLastTest: number | null = null;
-      let isOverdue = false;
-      let status: FrequencyReminderItem['status'] = 'NO_DATA';
-
-      if (pts.length > 0) {
-        const sorted = [...pts].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-        lastTestDate = sorted[0].date;
-        const testTime = new Date(lastTestDate).getTime();
-        const diffMs = today - testTime;
-        daysSinceLastTest = Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
-
-        if (daysSinceLastTest > intervalDays) {
-          isOverdue = true;
-          status = 'OVERDUE';
-        } else {
-          isOverdue = false;
-          status = 'ON_SCHEDULE';
-        }
-      } else {
-        isOverdue = true;
-        status = 'OVERDUE';
-      }
-
-      return {
-        department: c.department,
-        sample: c.sample,
-        parameter: c.parameter,
-        frequency: freqStr,
-        intervalDays,
-        lastTestDate,
-        daysSinceLastTest,
-        isOverdue,
-        status
-      };
-    });
+    return buildFrequencyItems(allParameterCombinations, analysisList, dailyPointsByParam);
   }, [allParameterCombinations, analysisList, dailyPointsByParam]);
 
   // ==========================================
@@ -462,27 +408,17 @@ export function App() {
   // 8. Tab Navigation & Settings Lock Guard
   // ==========================================
   const handleTabChange = (targetTab: string) => {
-    if (targetTab === 'settings' && isSettingsLocked) {
-      setPendingTabChange(targetTab);
-      setShowSettingsLockModal(true);
-      return;
-    }
+    if (targetTab === 'settings' && !isAdmin) return;
+    if (targetTab === 'input' && currentUser?.role === 'viewer') return;
     setActiveTab(targetTab);
   };
 
-  const handleSettingsUnlock = () => {
-    setIsSettingsLocked(false);
-    setShowSettingsLockModal(false);
-    if (pendingTabChange) {
-      setActiveTab(pendingTabChange);
-      setPendingTabChange(null);
-    }
-  };
-
-  const handleLogout = () => {
-    sessionStorage.removeItem('sqc_auth_session');
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch (e) {}
     setCurrentUser(null);
-    setIsSettingsLocked(true);
+    setActiveTab('dashboard');
   };
 
   const handleSelectAndNavigateToChart = (dept: string, sample: string, param: string) => {
@@ -499,6 +435,11 @@ export function App() {
     setActiveTab('input');
   };
 
+  // Menunggu pengecekan sesi ke server
+  if (!authChecked) {
+    return <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900" />;
+  }
+
   // If not logged in, show AuthModal
   if (!currentUser) {
     return <AuthModal onLoginSuccess={(u) => setCurrentUser(u)} />;
@@ -514,6 +455,7 @@ export function App() {
         onSync={() => syncWithGoogleSheets()}
         onOpenPdfModal={() => setIsPdfModalOpen(true)}
         onLogout={handleLogout}
+        currentUser={currentUser}
         activeTab={activeTab}
         setActiveTab={handleTabChange}
       />
@@ -566,7 +508,7 @@ export function App() {
               />
             )}
 
-            {activeTab === 'input' && (
+            {activeTab === 'input' && currentUser.role !== 'viewer' && (
               <DataInputTab
                 department={selectedDepartment}
                 sample={selectedSample}
@@ -590,7 +532,7 @@ export function App() {
               />
             )}
 
-            {activeTab === 'settings' && (
+            {activeTab === 'settings' && isAdmin && (
               <SettingsTab
                 config={sheetConfig}
                 onSaveConfig={handleSaveConfig}
@@ -619,16 +561,6 @@ export function App() {
         stats={activeStats}
         dataPoints={activePoints}
         pointViolations={activePointViolations}
-      />
-
-      {/* Settings Lock PIN Modal */}
-      <SettingsLockModal
-        isOpen={showSettingsLockModal}
-        onSuccess={handleSettingsUnlock}
-        onCancel={() => {
-          setShowSettingsLockModal(false);
-          setPendingTabChange(null);
-        }}
       />
     </div>
   );

@@ -17,7 +17,7 @@ import { SheetConnectionConfig } from '../../types/sqc';
 
 interface SettingsTabProps {
   config: SheetConnectionConfig;
-  onSaveConfig: (newConfig: SheetConnectionConfig) => void;
+  onSaveConfig: (newConfig: SheetConnectionConfig) => Promise<boolean> | void;
   onTestConnection: (url: string, baselineSheet: string, dailySheet: string) => Promise<boolean>;
 }
 
@@ -47,9 +47,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [copiedCode, setCopiedCode] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    onSaveConfig({
+    const ok = await onSaveConfig({
       spreadsheetUrl: spreadsheetUrl.trim(),
       appsScriptUrl: appsScriptUrl.trim(),
       baselineSheetName: baselineSheetName.trim(),
@@ -57,6 +57,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       analysisListSheetName: analysisListSheetName.trim(),
       lastSyncTime: config.lastSyncTime
     });
+    if (ok === false) return;
     setSaveSuccess(true);
     setTimeout(() => setSaveSuccess(false), 3000);
   };
@@ -176,7 +177,7 @@ function doPost(e) {
       {saveSuccess && (
         <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300 flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-          <span>Pengaturan database berhasil disimpan ke penyimpanan lokal browser (localStorage).</span>
+          <span>Pengaturan database berhasil disimpan di server (berlaku untuk semua pengguna).</span>
         </div>
       )}
 

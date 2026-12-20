@@ -1,4 +1,5 @@
 import React from 'react';
+import type { AuthUser } from './AuthModal';
 import { Activity, RefreshCw, FileText, LogOut, CheckCircle2, AlertCircle } from 'lucide-react';
 
 interface HeaderProps {
@@ -8,6 +9,7 @@ interface HeaderProps {
   onSync: () => void;
   onOpenPdfModal: () => void;
   onLogout: () => void;
+  currentUser: AuthUser;
   activeTab: string;
   setActiveTab: (tab: string) => void;
 }
@@ -19,6 +21,7 @@ export const Header: React.FC<HeaderProps> = ({
   onSync,
   onOpenPdfModal,
   onLogout,
+  currentUser,
   activeTab,
   setActiveTab
 }) => {
@@ -28,7 +31,13 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'input', label: '3. Input QC Baru' },
     { id: 'audit', label: '4. Audit Data Mentah' },
     { id: 'settings', label: '5. Koneksi Database QC' }
-  ];
+  ].filter(
+    (t) =>
+      (t.id !== 'settings' || currentUser.role === 'admin') &&
+      (t.id !== 'input' || currentUser.role !== 'viewer')
+  );
+  const roleLabel =
+    currentUser.role === 'admin' ? 'Administrator QC' : currentUser.role === 'analis' ? 'Analis QC' : 'Peninjau';
 
   return (
     <header className="sticky top-0 z-40 w-full glass-panel border-b border-white/10 backdrop-blur-xl bg-slate-950/70">
@@ -120,6 +129,12 @@ export const Header: React.FC<HeaderProps> = ({
               <FileText className="w-3.5 h-3.5" />
               <span>Formulir PDF</span>
             </button>
+
+            {/* Pengguna aktif */}
+            <div className="hidden xl:flex flex-col items-end leading-tight" title={currentUser.username}>
+              <span className="text-xs font-semibold text-slate-200">{currentUser.name}</span>
+              <span className="text-[10px] text-slate-400">{roleLabel}</span>
+            </div>
 
             {/* Logout Button */}
             <button
