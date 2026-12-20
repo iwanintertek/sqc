@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { Menu, FileText, AlertCircle } from 'lucide-react';
 import {
   QCDataPoint,
   BaselineLimit,
@@ -8,6 +9,7 @@ import {
   WestgardRuleViolation,
   FrequencyReminderItem
 } from './types/sqc';
+import type { Permission } from './types/permissions';
 import {
   calculateQCStats,
   checkWestgardRules,
@@ -18,90 +20,141 @@ import {
   buildFrequencyItems,
   getStatsForParam as sharedGetStatsForParam
 } from './utils/sqcAnalysis';
-import { Header } from './components/Header';
+import { NavigationPane, NAV_ITEMS, PageId, pageAllowed } from './components/NavigationPane';
+import { NotificationBell, AppNotification } from './components/Notifications';
+import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { SidebarFilter } from './components/SidebarFilter';
-import { AuthModal, AuthUser } from './components/AuthModal';
+import { AuthModal, Session } from './components/AuthModal';
 import { QCFormPDFModal } from './components/QCFormPDFModal';
 import { DashboardTab } from './components/tabs/DashboardTab';
 import { ChartAnalysisTab } from './components/tabs/ChartAnalysisTab';
 import { DataInputTab } from './components/tabs/DataInputTab';
 import { RawDataAuditTab } from './components/tabs/RawDataAuditTab';
-import { SettingsTab } from './components/tabs/SettingsTab';
+import { NotificationsTab } from './components/tabs/NotificationsTab';
+import { UsersTab } from './components/tabs/UsersTab';
+import { DataManagementTab } from './components/tabs/DataManagementTab';
+
+/** Selang sinkron otomatis (cek versi data, notifikasi, hak akses). */
+const SYNC_INTERVAL_MS = 30_000;
+/** Halaman yang memakai filter Departemen/Sample/Parameter. */
+const FILTER_PAGES: PageId[] = ['dashboard', 'charts', 'input', 'audit'];
 
 export function App() {
   // ==========================================
-  // 1. Auth & Lock States
+  // 1. Sesi & navigasi
   // ==========================================
   // Sesi login diverifikasi oleh server (cookie httpOnly); browser tidak menyimpan kredensial.
-  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
-  const isAdmin = currentUser?.role === 'admin';
+  const currentUser = session?.user ?? null;
+  const permissions: Permission[] = session?.permissions ?? [];
+  const can = (p: Permission) => permissions.includes(p);
+  const logout = () => setSession(null);
 
-  // Active Tab state
-  const [activeTab, setActiveTab] = useState('dashboard');
-
-  // PDF Modal state
+  const [activePage, setActivePage] = useState<PageId>('dashboard');
+  const [navCollapsed, setNavCollapsed] = useState(() => localStorage.getItem('sqc_nav_collapsed') === '1');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
+  const [isPasswordOpen, setIsPasswordOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   // ==========================================
-  // 2. Data QC (PostgreSQL di server)
+  // 2. Data QC (PostgreSQL di server) — sinkron otomatis
   // ==========================================
-  const [lastSyncTime, setLastSyncTime] = useState<string | null>(null);
-  const [isSyncing, setIsSyncing] = useState(false);
-  const [isDbConnected, setIsDbConnected] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const dataVersion = useRef<string | null>(null);
 
   const [baselineLimits, setBaselineLimits] = useState<BaselineLimit[]>([]);
   const [dailyPoints, setDailyPoints] = useState<QCDataPoint[]>([]);
   const [analysisList, setAnalysisList] = useState<AnalysisItem[]>([]);
 
-  // ==========================================
-  // 3. Muat dataset dari server
-  // ==========================================
-  const loadDataset = async (): Promise<boolean> => {
-    setIsSyncing(true);
+  const loadDataset = useCallback(async (): Promise<boolean> => {
     try {
       const res = await fetch('/api/dataset');
       if (res.status === 401) {
-        setCurrentUser(null);
+        logout();
         return false;
       }
       if (!res.ok) {
-        setIsDbConnected(false);
+        setLoadError(true);
         return false;
       }
       const json = await res.json();
       setBaselineLimits(json.baselineLimits || []);
       setDailyPoints(json.dailyPoints || []);
       setAnalysisList(json.analysisList || []);
-      setIsDbConnected(!json.stale);
-      setLastSyncTime(new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+      dataVersion.current = json.stale ? null : json.version ?? null;
+      setLoadError(!!json.stale);
+      setLastUpdated(new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
       return true;
     } catch (err) {
       console.error('Gagal memuat data QC:', err);
-      setIsDbConnected(false);
+      setLoadError(true);
       return false;
-    } finally {
-      setIsSyncing(false);
     }
-  };
+  }, []);
+
+  /** Cek ringan ke server: muat ulang data jika versinya berubah, perbarui jumlah notifikasi & hak akses. */
+  const syncNow = useCallback(async () => {
+    try {
+      const res = await fetch('/api/sync');
+      if (res.status === 401) {
+        logout();
+        return;
+      }
+      if (!res.ok) {
+        setLoadError(true);
+        return;
+      }
+      const json = await res.json();
+      setUnreadCount(json.unread_notifications || 0);
+      setSession((prev) =>
+        prev && JSON.stringify([prev.user, prev.permissions]) !== JSON.stringify([json.user, json.permissions])
+          ? { user: json.user, permissions: json.permissions }
+          : prev
+      );
+      if (json.data_version !== dataVersion.current) await loadDataset();
+      else setLoadError(false);
+    } catch {
+      setLoadError(true);
+    }
+  }, [loadDataset]);
 
   // Cek sesi ke server saat aplikasi dibuka
   useEffect(() => {
     fetch('/api/auth/me')
-      .then(async (res) => (res.ok ? ((await res.json()).user as AuthUser) : null))
+      .then(async (res) => (res.ok ? ((await res.json()) as Session) : null))
       .catch(() => null)
-      .then((u) => {
-        setCurrentUser(u);
+      .then((s) => {
+        setSession(s);
         setAuthChecked(true);
       });
   }, []);
 
-  // Setelah login: muat data QC
+  // Setelah login: muat data, lalu sinkron otomatis berkala dan saat jendela kembali aktif.
   useEffect(() => {
     if (!currentUser) return;
     localStorage.removeItem('sqc_sheet_config');
-    loadDataset();
-  }, [currentUser?.id]);
+    dataVersion.current = null;
+    syncNow();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') syncNow();
+    }, SYNC_INTERVAL_MS);
+    const onVisible = () => document.visibilityState === 'visible' && syncNow();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [currentUser?.id, syncNow]);
+
+  // Jika hak akses berubah dan halaman aktif tidak lagi diizinkan, kembali ke Dashboard.
+  useEffect(() => {
+    if (session && !pageAllowed(activePage, permissions)) setActivePage('dashboard');
+  }, [session, activePage]);
 
   // ==========================================
   // 4. Cascading Filter Logic
@@ -256,7 +309,7 @@ export function App() {
         })
       });
       if (res.status === 401) {
-        setCurrentUser(null);
+        logout();
         return false;
       }
       if (!res.ok) {
@@ -264,7 +317,7 @@ export function App() {
         alert(json.error || 'Gagal menyimpan hasil QC.');
         return false;
       }
-      await loadDataset();
+      await syncNow();
       return true;
     } catch (err) {
       console.error('Gagal menyimpan hasil QC:', err);
@@ -277,7 +330,7 @@ export function App() {
     try {
       const res = await fetch(`/api/results/${encodeURIComponent(point.id)}`, { method: 'DELETE' });
       if (res.status === 401) {
-        setCurrentUser(null);
+        logout();
         return;
       }
       if (!res.ok) {
@@ -285,158 +338,233 @@ export function App() {
         alert(json.error || 'Gagal menghapus data.');
         return;
       }
-      await loadDataset();
+      await syncNow();
     } catch (err) {
       alert('Gagal menghapus data.');
     }
   };
 
   // ==========================================
-  // 8. Tab Navigation & Settings Lock Guard
+  // 8. Navigasi
   // ==========================================
-  const handleTabChange = (targetTab: string) => {
-    if (targetTab === 'settings' && !isAdmin) return;
-    if (targetTab === 'input' && currentUser?.role === 'viewer') return;
-    setActiveTab(targetTab);
+  const navigate = (page: PageId) => {
+    if (!pageAllowed(page, permissions)) return;
+    setActivePage(page);
+    setMobileNavOpen(false);
+    window.scrollTo({ top: 0 });
+  };
+
+  const toggleNav = () => {
+    setNavCollapsed((c) => {
+      localStorage.setItem('sqc_nav_collapsed', c ? '0' : '1');
+      return !c;
+    });
   };
 
   const handleLogout = async () => {
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
     } catch (e) {}
-    setCurrentUser(null);
-    setActiveTab('dashboard');
+    setSession(null);
+    setActivePage('dashboard');
+    setUnreadCount(0);
+  };
+
+  const selectParameter = (dept: string, sample: string, param: string) => {
+    setSelectedDepartment(dept);
+    setSelectedSample(sample);
+    setSelectedParameter(param);
   };
 
   const handleSelectAndNavigateToChart = (dept: string, sample: string, param: string) => {
-    setSelectedDepartment(dept);
-    setSelectedSample(sample);
-    setSelectedParameter(param);
-    setActiveTab('charts');
+    selectParameter(dept, sample, param);
+    navigate(can('charts.view') ? 'charts' : 'dashboard');
   };
 
   const handleNavigateToInput = (dept: string, sample: string, param: string) => {
-    setSelectedDepartment(dept);
-    setSelectedSample(sample);
-    setSelectedParameter(param);
-    setActiveTab('input');
+    selectParameter(dept, sample, param);
+    navigate('input');
+  };
+
+  const handleOpenNotification = (n: AppNotification) => {
+    if (n.department && n.sample && n.parameter) {
+      handleSelectAndNavigateToChart(n.department, n.sample, n.parameter);
+    }
   };
 
   // Menunggu pengecekan sesi ke server
   if (!authChecked) {
-    return <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900" />;
+    return <div className="min-h-screen bg-navy-950" />;
   }
 
-  // If not logged in, show AuthModal
-  if (!currentUser) {
-    return <AuthModal onLoginSuccess={(u) => setCurrentUser(u)} />;
+  if (!session || !currentUser) {
+    return <AuthModal onLoginSuccess={(s) => setSession(s)} />;
   }
+
+  const pageTitle = NAV_ITEMS.find((n) => n.id === activePage)?.label || '';
+  const openPdf = can('reports.export') ? () => setIsPdfModalOpen(true) : undefined;
+  const showFilter = FILTER_PAGES.includes(activePage);
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-slate-100 flex flex-col font-sans">
-      {/* Global Header */}
-      <Header
-        lastSyncTime={lastSyncTime}
-        isSyncing={isSyncing}
-        isConnected={isDbConnected}
-        onSync={() => loadDataset()}
-        onOpenPdfModal={() => setIsPdfModalOpen(true)}
+    <div className="min-h-screen bg-gradient-to-br from-navy-950 via-navy-900 to-navy-950 text-cloud font-sans">
+      <NavigationPane
+        activePage={activePage}
+        onNavigate={navigate}
+        permissions={permissions}
+        unreadCount={unreadCount}
+        user={currentUser}
+        collapsed={navCollapsed}
+        onToggleCollapsed={toggleNav}
+        mobileOpen={mobileNavOpen}
+        onCloseMobile={() => setMobileNavOpen(false)}
+        onChangePassword={() => setIsPasswordOpen(true)}
         onLogout={handleLogout}
-        currentUser={currentUser}
-        activeTab={activeTab}
-        setActiveTab={handleTabChange}
       />
 
-      {/* Main Container */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        <div className="flex flex-col lg:flex-row gap-6">
-          {/* Left Sidebar (Always Visible) */}
-          <SidebarFilter
-            departments={departments}
-            selectedDepartment={selectedDepartment}
-            onSelectDepartment={setSelectedDepartment}
-            samples={availableSamples}
-            selectedSample={selectedSample}
-            onSelectSample={setSelectedSample}
-            parameters={availableParameters}
-            selectedParameter={selectedParameter}
-            onSelectParameter={setSelectedParameter}
-            stats={activeStats}
-            systemStatus={activeSystemStatus}
-          />
-
-          {/* Main Content Area */}
-          <div className="flex-1 min-w-0">
-            {activeTab === 'dashboard' && (
-              <DashboardTab
-                allParameters={allParameterCombinations}
-                allViolationsByParam={allViolationsByParam}
-                statsByParam={statsByParam}
-                dailyPointsByParam={dailyPointsByParam}
-                frequencyItems={frequencyItems}
-                lastSyncTime={lastSyncTime}
-                onSelectAndNavigateToChart={handleSelectAndNavigateToChart}
-                onNavigateToInput={handleNavigateToInput}
-              />
-            )}
-
-            {activeTab === 'charts' && (
-              <ChartAnalysisTab
-                department={selectedDepartment}
-                sample={selectedSample}
-                parameter={selectedParameter}
-                stats={activeStats}
-                dataPoints={activePoints}
-                pointViolations={activePointViolations}
-                allViolations={activeViolations}
-                systemStatus={activeSystemStatus}
-                onOpenPdfModal={() => setIsPdfModalOpen(true)}
-              />
-            )}
-
-            {activeTab === 'input' && currentUser.role !== 'viewer' && (
-              <DataInputTab
-                department={selectedDepartment}
-                sample={selectedSample}
-                parameter={selectedParameter}
-                stats={activeStats}
-                onAddDataPoint={handleAddDataPoint}
-                onNavigateToChart={() => setActiveTab('charts')}
-              />
-            )}
-
-            {activeTab === 'audit' && (
-              <RawDataAuditTab
-                department={selectedDepartment}
-                sample={selectedSample}
-                parameter={selectedParameter}
-                dataPoints={activePoints}
-                stats={activeStats}
-                pointViolations={activePointViolations}
-                onOpenPdfModal={() => setIsPdfModalOpen(true)}
-                onDeletePoint={isAdmin ? handleDeleteDataPoint : undefined}
-              />
-            )}
-
-            {activeTab === 'settings' && isAdmin && (
-              <SettingsTab onDataChanged={loadDataset} />
+      <div className={`flex flex-col min-h-screen transition-all duration-200 ${navCollapsed ? 'lg:pl-[72px]' : 'lg:pl-64'}`}>
+        {/* Bilah atas */}
+        <header className="sticky top-0 z-30 h-16 flex items-center gap-3 px-4 sm:px-6 bg-navy-900/85 backdrop-blur-xl border-b border-cloud/10">
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(true)}
+            className="lg:hidden p-2 -ml-2 rounded-xl text-navy-200 hover:text-cloud hover:bg-cloud/10"
+            aria-label="Buka menu"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+          <div className="min-w-0 flex-1">
+            <h1 className="font-display font-bold text-lg text-cloud truncate">{pageTitle}</h1>
+            {lastUpdated && (
+              <p className="hidden sm:block text-[11px] text-navy-400">Data diperbarui otomatis · terakhir {lastUpdated}</p>
             )}
           </div>
-        </div>
-      </main>
+          {can('notifications.view') && (
+            <NotificationBell
+              unreadCount={unreadCount}
+              onOpenNotification={handleOpenNotification}
+              onViewAll={() => navigate('notifications')}
+              onChanged={syncNow}
+            />
+          )}
+          {openPdf && (
+            <button
+              type="button"
+              onClick={openPdf}
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl bg-gold-500 hover:bg-gold-400 text-navy-950 shadow-md shadow-gold-500/20 transition-colors"
+            >
+              <FileText className="w-4 h-4" />
+              <span className="hidden sm:inline">Formulir PDF</span>
+            </button>
+          )}
+        </header>
+
+        {loadError && (
+          <div className="mx-4 sm:mx-6 mt-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300 flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            Tidak dapat memuat data terbaru dari server. Aplikasi akan mencoba lagi otomatis.
+          </div>
+        )}
+
+        <main className="flex-1 w-full max-w-[1400px] mx-auto px-4 sm:px-6 py-6">
+          <div className={showFilter ? 'flex flex-col xl:flex-row gap-6' : ''}>
+            {showFilter && (
+              <SidebarFilter
+                departments={departments}
+                selectedDepartment={selectedDepartment}
+                onSelectDepartment={setSelectedDepartment}
+                samples={availableSamples}
+                selectedSample={selectedSample}
+                onSelectSample={setSelectedSample}
+                parameters={availableParameters}
+                selectedParameter={selectedParameter}
+                onSelectParameter={setSelectedParameter}
+                stats={activeStats}
+                systemStatus={activeSystemStatus}
+              />
+            )}
+
+            <div className="flex-1 min-w-0">
+              {activePage === 'dashboard' && (
+                <DashboardTab
+                  allParameters={allParameterCombinations}
+                  allViolationsByParam={allViolationsByParam}
+                  statsByParam={statsByParam}
+                  dailyPointsByParam={dailyPointsByParam}
+                  frequencyItems={frequencyItems}
+                  lastSyncTime={lastUpdated}
+                  onSelectAndNavigateToChart={handleSelectAndNavigateToChart}
+                  onNavigateToInput={can('results.create') ? handleNavigateToInput : undefined}
+                />
+              )}
+
+              {activePage === 'charts' && can('charts.view') && (
+                <ChartAnalysisTab
+                  department={selectedDepartment}
+                  sample={selectedSample}
+                  parameter={selectedParameter}
+                  stats={activeStats}
+                  dataPoints={activePoints}
+                  pointViolations={activePointViolations}
+                  allViolations={activeViolations}
+                  systemStatus={activeSystemStatus}
+                  onOpenPdfModal={openPdf}
+                />
+              )}
+
+              {activePage === 'input' && can('results.create') && (
+                <DataInputTab
+                  department={selectedDepartment}
+                  sample={selectedSample}
+                  parameter={selectedParameter}
+                  stats={activeStats}
+                  onAddDataPoint={handleAddDataPoint}
+                  onNavigateToChart={() => navigate(can('charts.view') ? 'charts' : 'dashboard')}
+                />
+              )}
+
+              {activePage === 'audit' && can('audit.view') && (
+                <RawDataAuditTab
+                  department={selectedDepartment}
+                  sample={selectedSample}
+                  parameter={selectedParameter}
+                  dataPoints={activePoints}
+                  stats={activeStats}
+                  pointViolations={activePointViolations}
+                  onOpenPdfModal={openPdf}
+                  onDeletePoint={can('results.delete') ? handleDeleteDataPoint : undefined}
+                />
+              )}
+
+              {activePage === 'notifications' && can('notifications.view') && (
+                <NotificationsTab unreadCount={unreadCount} onOpenNotification={handleOpenNotification} onChanged={syncNow} />
+              )}
+
+              {activePage === 'users' && can('users.manage') && (
+                <UsersTab currentUserId={currentUser.id} onPermissionsChanged={syncNow} />
+              )}
+
+              {activePage === 'data' && can('data.manage') && <DataManagementTab onDataChanged={syncNow} />}
+            </div>
+          </div>
+        </main>
+      </div>
 
       {/* PDF Modal */}
-      <QCFormPDFModal
-        isOpen={isPdfModalOpen}
-        onClose={() => setIsPdfModalOpen(false)}
-        department={selectedDepartment}
-        sample={selectedSample}
-        parameter={selectedParameter}
-        frequency={activeFrequency}
-        stats={activeStats}
-        dataPoints={activePoints}
-        pointViolations={activePointViolations}
-      />
+      {openPdf && (
+        <QCFormPDFModal
+          isOpen={isPdfModalOpen}
+          onClose={() => setIsPdfModalOpen(false)}
+          department={selectedDepartment}
+          sample={selectedSample}
+          parameter={selectedParameter}
+          frequency={activeFrequency}
+          stats={activeStats}
+          dataPoints={activePoints}
+          pointViolations={activePointViolations}
+        />
+      )}
+
+      {isPasswordOpen && <ChangePasswordModal onClose={() => setIsPasswordOpen(false)} />}
     </div>
   );
 }

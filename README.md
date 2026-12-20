@@ -7,7 +7,7 @@ Sistem Pemantauan Peta Kendali Kualitas Mutu Laboratorium (*Statistical Quality 
 ## 🌟 Fitur Utama
 
 1. **Dashboard Utama SQC**:
-   - 4 Kartu KPI Mutu: Total Parameter, Parameter Melanggar Westgard, Jadwal Uji Overdue, dan Waktu Sinkronisasi Terakhir.
+   - 4 Kartu KPI Mutu: Total Parameter, Parameter Melanggar Westgard, Jadwal Uji Overdue, dan Waktu Data Diperbarui.
    - **Slideshow Rotasi Otomatis (Auto Carousel)**: Visualisasi Levey-Jennings berganti otomatis tiap 5 detik dengan kontrol Play/Pause, Next/Prev, dan tombol langsung ke analisis bagan.
    - **Bento Grid 2 Kolom**:
      - *Kiri*: Daftar Pelanggaran Multi-Aturan Westgard seluruh parameter (Search, Filter Semua/Rejection/Warning, Sortir).
@@ -47,10 +47,17 @@ Sistem Pemantauan Peta Kendali Kualitas Mutu Laboratorium (*Statistical Quality 
    - Tabel riwayat run pengujian lengkap dengan filter status dan pencarian analis.
    - Tombol **Unduh CSV** dan **Unduh Form PDF**.
 
-7. **Keamanan & Proteksi Otorisasi**:
+7. **Navigasi, Hak Akses & Notifikasi**:
+   - Panel navigasi di kiri (bisa diciutkan; menjadi laci di layar kecil). Menu hanya tampil sesuai hak akses.
+   - **Pengguna & Hak Akses** (admin): tambah/ubah/nonaktifkan pengguna, reset password, dan matriks hak akses per peran (`analis`, `viewer`). Administrator QC selalu punya semua hak; "Pengguna & Hak Akses" hanya untuk admin. Hak akses ditegakkan di server.
+   - **Notifikasi**: pelanggaran Westgard (reject/warning) dan uji terlambat dipindai setiap ada data baru dan tiap 10 menit; lonceng di bilah atas + halaman Notifikasi, status dibaca per pengguna, klik untuk membuka bagan parameter.
+   - **Sinkron otomatis**: browser mengecek versi data tiap 30 detik dan saat jendela aktif kembali; tidak ada tombol sinkron manual.
+   - **Ganti Password** sendiri dari panel navigasi.
+   - Tema warna: navy `#282F44`, emas `#E6AF2E`, emas muda `#F5D061`, abu terang `#ECECEC` (didefinisikan di `src/index.css` sebagai palet `navy`, `gold`, `cloud`).
+
+8. **Keamanan**:
    - Login diverifikasi di server (`/api/auth/login`), password di-hash scrypt, sesi berupa cookie httpOnly bertanda tangan HMAC (berlaku 12 jam). Tidak ada kredensial bawaan.
-   - Peran: `admin` (Administrator QC), `analis` (Analis QC), `viewer` (Peninjau). Tab Pengaturan hanya untuk admin (ditegakkan di server); tab Input QC disembunyikan untuk viewer.
-   - Semua data (pengguna, jurnal notifikasi, data QC) disimpan di PostgreSQL, bukan di browser.
+   - Mengubah peran, menonaktifkan, atau mereset password langsung mengakhiri sesi pengguna tersebut. Admin tidak dapat menonaktifkan/menurunkan dirinya sendiri, dan minimal satu Administrator QC aktif harus ada.
    - Pembatasan percobaan login gagal (per IP & per akun, 15 menit).
 
 ---
@@ -61,7 +68,7 @@ Sistem Pemantauan Peta Kendali Kualitas Mutu Laboratorium (*Statistical Quality 
 - **Visualisasi & Ikon**: `recharts`, `lucide-react`
 - **Generator PDF**: `jspdf`, `jspdf-autotable`
 - **Backend Proxy Server**: Express.js (`server.ts`)
-- **Desain UI**: Dark Modern Glassmorphism (`bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900`), Font `Inter`, `Space Grotesk`, dan `JetBrains Mono`.
+- **Desain UI**: tema gelap navy-emas (palet `navy`/`gold`/`cloud` di `src/index.css`), Font `Inter`, `Space Grotesk`, dan `JetBrains Mono`.
 
 ---
 
@@ -88,10 +95,10 @@ npm start
 
 | Komponen | Isi |
 |---|---|
-| PostgreSQL (`DATABASE_URL`) | Tabel `analysis_items` (daftar parameter), `baseline_results` (data penetapan batas kendali awal → mean/SD/CV dihitung server), `qc_results` (hasil QC harian), `app_documents` (pengguna, jurnal notifikasi Command Center). Skema dibuat otomatis saat start. |
-| RustFS / S3 (`S3_*`) | `imports/<jenis>/…csv` — arsip setiap file CSV yang diimpor; `backups/sqc-…json.gz` — cadangan seluruh database (otomatis harian, 30 terakhir disimpan, bisa dibuat/unduh manual di tab Pengaturan). |
+| PostgreSQL (`DATABASE_URL`) | Tabel `analysis_items` (daftar parameter), `baseline_results` (data penetapan batas kendali awal → mean/SD/CV dihitung server), `qc_results` (hasil QC harian), `app_documents` (pengguna, hak akses peran, jurnal notifikasi, status baca notifikasi per pengguna). Skema dibuat otomatis saat start. |
+| RustFS / S3 (`S3_*`) | `imports/<jenis>/…csv` — arsip setiap file CSV yang diimpor; `backups/sqc-…json.gz` — cadangan seluruh database (otomatis harian, 30 terakhir disimpan, bisa dibuat/unduh manual di menu Impor & Cadangan Data). |
 
-Google Sheets / Apps Script tidak dipakai lagi. Data dari spreadsheet "SQC 2.0" dimigrasikan pada 2026-12-20 lewat fitur **Impor CSV** (tab Pengaturan, admin), yang juga bisa dipakai untuk impor massal berikutnya (`POST /api/admin/import?kind=analysis|baseline|daily&mode=replace|append`, body `text/csv`).
+Google Sheets / Apps Script tidak dipakai lagi. Data dari spreadsheet "SQC 2.0" dimigrasikan pada 2026-12-20 lewat fitur **Impor CSV** (menu Impor & Cadangan Data), yang juga bisa dipakai untuk impor massal berikutnya (`POST /api/admin/import?kind=analysis|baseline|daily&mode=replace|append`, body `text/csv`).
 
 Saat start pertama dengan database kosong, file lama `DATA_DIR/users.json` dan `DATA_DIR/hub-journal.json` (bila ada) diimpor otomatis ke database.
 
@@ -105,7 +112,7 @@ Saat start pertama dengan database kosong, file lama `DATA_DIR/users.json` dan `
 | `SESSION_SECRET` | Ya (production) | Minimal 32 karakter; kunci tanda tangan cookie sesi. |
 | `INITIAL_ADMIN_USERNAME` / `INITIAL_ADMIN_PASSWORD` | Saat pertama kali | Membuat admin pertama jika belum ada pengguna (password ≥ 8 karakter). |
 | `DATA_DIR` | Tidak | Folder data lama (hanya dibaca untuk migrasi satu kali pengguna/jurnal). |
-| `HUB_KEY` | Tidak | Mengaktifkan connector Command Center di `/hub-api/v1` (+ pemindaian notifikasi tiap 10 menit). |
+| `HUB_KEY` | Tidak | Mengaktifkan connector Command Center di `/hub-api/v1`. Pemindaian notifikasi tetap berjalan tanpa ini. |
 | `PUBLIC_URL` | Tidak | URL publik untuk tautan notifikasi (default `https://petro-sqc.vectorsync.web.id`). |
 | `TRUST_PROXY` | Tidak | Nilai `trust proxy` Express (default `loopback, linklocal, uniquelocal`). |
 

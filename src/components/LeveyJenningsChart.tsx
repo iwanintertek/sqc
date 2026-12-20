@@ -99,8 +99,8 @@ export const LeveyJenningsChart: React.FC<LeveyJenningsChartProps> = ({
         cx={cx}
         cy={cy}
         r={3.5}
-        fill="#3b82f6"
-        stroke="#1d4ed8"
+        fill="#ECECEC"
+        stroke="#E6AF2E"
         strokeWidth={1}
       />
     );
@@ -111,9 +111,9 @@ export const LeveyJenningsChart: React.FC<LeveyJenningsChartProps> = ({
     if (active && payload && payload.length) {
       const data = payload[0].payload;
       return (
-        <div className="glass-card rounded-xl p-3 border border-white/20 shadow-xl text-xs space-y-1.5 max-w-xs">
-          <div className="flex items-center justify-between border-b border-white/10 pb-1.5 gap-2">
-            <span className="font-bold text-white font-mono">
+        <div className="glass-card rounded-xl p-3 border border-cloud/20 shadow-xl text-xs space-y-1.5 max-w-xs">
+          <div className="flex items-center justify-between border-b border-cloud/10 pb-1.5 gap-2">
+            <span className="font-bold text-cloud font-mono">
               Run #{data.runNumber} ({data.date})
             </span>
             {data.hasRejection ? (
@@ -121,7 +121,7 @@ export const LeveyJenningsChart: React.FC<LeveyJenningsChartProps> = ({
                 REJECTION
               </span>
             ) : data.hasWarning ? (
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-gold-500/20 text-gold-300 border border-gold-500/30">
                 WARNING
               </span>
             ) : (
@@ -132,36 +132,36 @@ export const LeveyJenningsChart: React.FC<LeveyJenningsChartProps> = ({
           </div>
 
           <div className="grid grid-cols-2 gap-1 text-[11px]">
-            <span className="text-slate-400">Hasil Analisis:</span>
-            <span className="font-mono font-bold text-white text-right">
+            <span className="text-navy-400">Hasil Analisis:</span>
+            <span className="font-mono font-bold text-cloud text-right">
               {data.value.toFixed(2)}
             </span>
 
-            <span className="text-slate-400">Penyimpangan SD:</span>
+            <span className="text-navy-400">Penyimpangan SD:</span>
             <span
               className={`font-mono font-bold text-right ${
                 Math.abs(data.zScore) > 3
                   ? 'text-rose-400'
                   : Math.abs(data.zScore) > 2
-                  ? 'text-amber-400'
-                  : 'text-indigo-300'
+                  ? 'text-gold-400'
+                  : 'text-gold-300'
               }`}
             >
               {data.zScore > 0 ? '+' : ''}
               {data.zScore} SD
             </span>
 
-            <span className="text-slate-400">Analis:</span>
-            <span className="text-slate-200 text-right truncate">{data.analyst || '-'}</span>
+            <span className="text-navy-400">Analis:</span>
+            <span className="text-navy-200 text-right truncate">{data.analyst || '-'}</span>
           </div>
 
           {data.violations && data.violations.length > 0 && (
-            <div className="pt-1.5 border-t border-white/10 space-y-1">
+            <div className="pt-1.5 border-t border-cloud/10 space-y-1">
               <span className="text-[10px] font-semibold text-rose-300 block">
                 Pelanggaran Aturan Westgard:
               </span>
               {data.violations.map((v: WestgardRuleViolation, i: number) => (
-                <div key={i} className="text-[10px] text-slate-300 bg-rose-500/10 p-1 rounded border border-rose-500/20">
+                <div key={i} className="text-[10px] text-navy-300 bg-rose-500/10 p-1 rounded border border-rose-500/20">
                   <strong className="text-rose-400">[{v.rule}]:</strong> {v.description}
                 </div>
               ))}
@@ -177,20 +177,20 @@ export const LeveyJenningsChart: React.FC<LeveyJenningsChartProps> = ({
     <div className="w-full h-80 sm:h-96">
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={chartData} margin={{ top: 20, right: 30, left: 10, bottom: 20 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+          <CartesianGrid strokeDasharray="3 3" stroke="rgba(236,236,236,0.06)" />
 
           <XAxis
             dataKey="runNumber"
-            stroke="#94a3b8"
-            tick={{ fill: '#94a3b8', fontSize: 11 }}
+            stroke="#a3a9c0"
+            tick={{ fill: '#a3a9c0', fontSize: 11 }}
             tickLine={{ stroke: 'rgba(255,255,255,0.1)' }}
-            label={{ value: 'Run # (Nomor Pengujian)', position: 'insideBottom', offset: -10, fill: '#64748b', fontSize: 11 }}
+            label={{ value: 'Run # (Nomor Pengujian)', position: 'insideBottom', offset: -10, fill: '#8189a6', fontSize: 11 }}
           />
 
           <YAxis
             domain={[yDomainMin, yDomainMax]}
-            stroke="#94a3b8"
-            tick={{ fill: '#94a3b8', fontSize: 11, fontFamily: 'JetBrains Mono' }}
+            stroke="#a3a9c0"
+            tick={{ fill: '#a3a9c0', fontSize: 11, fontFamily: 'JetBrains Mono' }}
             tickLine={{ stroke: 'rgba(255,255,255,0.1)' }}
             tickFormatter={(val) => val.toFixed(2)}
           />
@@ -219,10 +219,10 @@ export const LeveyJenningsChart: React.FC<LeveyJenningsChartProps> = ({
           {/* +1SD */}
           <ReferenceLine
             y={stats.ucl1sd}
-            stroke="#64748b"
+            stroke="#8189a6"
             strokeDasharray="2 3"
             strokeWidth={1}
-            label={{ value: `+1SD (${stats.ucl1sd.toFixed(2)})`, fill: '#64748b', position: 'right', fontSize: 9 }}
+            label={{ value: `+1SD (${stats.ucl1sd.toFixed(2)})`, fill: '#8189a6', position: 'right', fontSize: 9 }}
           />
 
           {/* Mean (Center Line) */}
@@ -236,10 +236,10 @@ export const LeveyJenningsChart: React.FC<LeveyJenningsChartProps> = ({
           {/* -1SD */}
           <ReferenceLine
             y={stats.lcl1sd}
-            stroke="#64748b"
+            stroke="#8189a6"
             strokeDasharray="2 3"
             strokeWidth={1}
-            label={{ value: `-1SD (${stats.lcl1sd.toFixed(2)})`, fill: '#64748b', position: 'right', fontSize: 9 }}
+            label={{ value: `-1SD (${stats.lcl1sd.toFixed(2)})`, fill: '#8189a6', position: 'right', fontSize: 9 }}
           />
 
           {/* -2SD (LWL) */}
@@ -264,10 +264,10 @@ export const LeveyJenningsChart: React.FC<LeveyJenningsChartProps> = ({
           <Line
             type="monotone"
             dataKey="value"
-            stroke="#38bdf8"
+            stroke="#F5D061"
             strokeWidth={2}
             dot={renderCustomDot as any}
-            activeDot={{ r: 6, fill: '#38bdf8', stroke: '#ffffff', strokeWidth: 2 }}
+            activeDot={{ r: 6, fill: '#F5D061', stroke: '#ffffff', strokeWidth: 2 }}
           />
         </LineChart>
       </ResponsiveContainer>

@@ -28,7 +28,8 @@ interface DashboardTabProps {
   frequencyItems: FrequencyReminderItem[];
   lastSyncTime: string | null;
   onSelectAndNavigateToChart: (dept: string, sample: string, param: string) => void;
-  onNavigateToInput: (dept: string, sample: string, param: string) => void;
+  /** Tidak diisi jika pengguna tidak berhak menginput hasil QC. */
+  onNavigateToInput?: (dept: string, sample: string, param: string) => void;
 }
 
 export const DashboardTab: React.FC<DashboardTabProps> = ({
@@ -173,23 +174,23 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       {/* ========================================== */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Total Parameter */}
-        <div className="glass-card rounded-2xl p-5 border border-white/10 shadow-lg relative overflow-hidden group">
+        <div className="glass-card rounded-2xl p-5 border border-cloud/10 shadow-lg relative overflow-hidden group">
           <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+            <span className="text-xs font-semibold text-navy-400 uppercase tracking-wider">
               Total Parameter SQC
             </span>
-            <div className="w-8 h-8 rounded-lg bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
+            <div className="w-8 h-8 rounded-lg bg-gold-500/10 border border-gold-500/30 flex items-center justify-center text-gold-400">
               <Sliders className="w-4 h-4" />
             </div>
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="font-display font-bold text-3xl text-white">
+            <span className="font-display font-bold text-3xl text-cloud">
               {totalParamCount}
             </span>
-            <span className="text-xs text-slate-400">parameter termonitor</span>
+            <span className="text-xs text-navy-400">parameter termonitor</span>
           </div>
-          <div className="mt-3 flex items-center gap-1.5 text-[11px] text-indigo-300">
-            <span className="inline-block w-2 h-2 rounded-full bg-indigo-400"></span>
+          <div className="mt-3 flex items-center gap-1.5 text-[11px] text-gold-300">
+            <span className="inline-block w-2 h-2 rounded-full bg-gold-400"></span>
             <span>Semua Departemen Aktif</span>
           </div>
         </div>
@@ -216,42 +217,42 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
         </div>
 
         {/* Input Terlambat (Overdue) */}
-        <div className="glass-card rounded-2xl p-5 border border-amber-500/20 shadow-lg relative overflow-hidden group">
+        <div className="glass-card rounded-2xl p-5 border border-gold-500/20 shadow-lg relative overflow-hidden group">
           <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-semibold text-amber-300 uppercase tracking-wider">
+            <span className="text-xs font-semibold text-gold-300 uppercase tracking-wider">
               Jadwal Uji Terlambat
             </span>
-            <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
+            <div className="w-8 h-8 rounded-lg bg-gold-500/10 border border-gold-500/30 flex items-center justify-center text-gold-400">
               <Clock className="w-4 h-4" />
             </div>
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="font-display font-bold text-3xl text-amber-400">
+            <span className="font-display font-bold text-3xl text-gold-400">
               {overdueCount}
             </span>
-            <span className="text-xs text-amber-300/70">pengujian overdue</span>
+            <span className="text-xs text-gold-300/70">pengujian overdue</span>
           </div>
-          <div className="mt-3 flex items-center gap-1.5 text-[11px] text-amber-300">
+          <div className="mt-3 flex items-center gap-1.5 text-[11px] text-gold-300">
             <span>Segera jalankan kontrol laboratorium</span>
           </div>
         </div>
 
-        {/* Waktu Sinkronisasi Terakhir */}
-        <div className="glass-card rounded-2xl p-5 border border-white/10 shadow-lg relative overflow-hidden group">
+        {/* Data terakhir diperbarui */}
+        <div className="glass-card rounded-2xl p-5 border border-cloud/10 shadow-lg relative overflow-hidden group">
           <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-              Status Sinkronisasi
+            <span className="text-xs font-semibold text-navy-400 uppercase tracking-wider">
+              Data Diperbarui
             </span>
             <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
               <Activity className="w-4 h-4" />
             </div>
           </div>
-          <div className="font-display font-bold text-base text-white truncate">
-            {lastSyncTime || 'Baru Saja Terhubung'}
+          <div className="font-display font-bold text-base text-cloud truncate">
+            {lastSyncTime ? `Pukul ${lastSyncTime}` : 'Memuat…'}
           </div>
           <div className="mt-3 flex items-center gap-1.5 text-[11px] text-emerald-400 font-semibold">
             <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Real-time Data Ready</span>
+            <span>Sinkron otomatis</span>
           </div>
         </div>
       </div>
@@ -260,23 +261,23 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       {/* 2. ROTASI SLIDE SQC OTOMATIS (CAROUSEL) */}
       {/* ========================================== */}
       {activeSlide && (
-        <div className="glass-card rounded-2xl p-5 sm:p-6 border border-white/10 shadow-xl space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/10">
+        <div className="glass-card rounded-2xl p-5 sm:p-6 border border-cloud/10 shadow-xl space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-cloud/10">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-gold-500/20 text-gold-300 border border-gold-500/30">
                   SLIDESHOW SQC OTOMATIS
                 </span>
-                <span className="text-xs text-slate-400">
+                <span className="text-xs text-navy-400">
                   Slide {currentSlideIndex + 1} dari {allParameters.length}
                 </span>
               </div>
-              <h3 className="font-display font-bold text-lg text-white">
+              <h3 className="font-display font-bold text-lg text-cloud">
                 {activeSlide.parameter}
               </h3>
-              <p className="text-xs text-slate-400">
-                Departemen: <strong className="text-slate-200">{activeSlide.department}</strong> | Sampel:{' '}
-                <strong className="text-slate-200">{activeSlide.sample}</strong>
+              <p className="text-xs text-navy-400">
+                Departemen: <strong className="text-navy-200">{activeSlide.department}</strong> | Sampel:{' '}
+                <strong className="text-navy-200">{activeSlide.sample}</strong>
               </p>
             </div>
 
@@ -284,15 +285,15 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             <div className="flex items-center gap-2 self-end sm:self-auto">
               <button
                 onClick={() => setIsPlaying(!isPlaying)}
-                className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/10 transition-all"
+                className="p-2 rounded-xl bg-cloud/5 hover:bg-cloud/10 text-navy-300 hover:text-cloud border border-cloud/10 transition-all"
                 title={isPlaying ? 'Jeda Rotasi (Pause)' : 'Mulai Rotasi (Play)'}
               >
-                {isPlaying ? <Pause className="w-4 h-4 text-amber-400" /> : <Play className="w-4 h-4 text-emerald-400" />}
+                {isPlaying ? <Pause className="w-4 h-4 text-gold-400" /> : <Play className="w-4 h-4 text-emerald-400" />}
               </button>
 
               <button
                 onClick={() => setCurrentSlideIndex((prev) => (prev - 1 + allParameters.length) % allParameters.length)}
-                className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/10 transition-all"
+                className="p-2 rounded-xl bg-cloud/5 hover:bg-cloud/10 text-navy-300 hover:text-cloud border border-cloud/10 transition-all"
                 title="Parameter Sebelumnya"
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -300,7 +301,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
               <button
                 onClick={() => setCurrentSlideIndex((prev) => (prev + 1) % allParameters.length)}
-                className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/10 transition-all"
+                className="p-2 rounded-xl bg-cloud/5 hover:bg-cloud/10 text-navy-300 hover:text-cloud border border-cloud/10 transition-all"
                 title="Parameter Berikutnya"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -308,7 +309,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
               <button
                 onClick={() => onSelectAndNavigateToChart(activeSlide.department, activeSlide.sample, activeSlide.parameter)}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/30 transition-all ml-1"
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-gold-500 hover:bg-gold-400 text-navy-950 shadow-md shadow-gold-600/30 transition-all ml-1"
               >
                 <span>Analisis Detail Bagan</span>
                 <ArrowUpRight className="w-3.5 h-3.5" />
@@ -318,21 +319,21 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
           {/* Quick Indicator Bar inside Slide */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-            <div className="p-2.5 rounded-xl bg-white/5 border border-white/5">
-              <span className="text-[10px] text-slate-400 block">Mean Target</span>
-              <span className="font-mono font-bold text-sm text-white">{activeSlideStats.mean.toFixed(2)}</span>
+            <div className="p-2.5 rounded-xl bg-cloud/5 border border-cloud/5">
+              <span className="text-[10px] text-navy-400 block">Mean Target</span>
+              <span className="font-mono font-bold text-sm text-cloud">{activeSlideStats.mean.toFixed(2)}</span>
             </div>
-            <div className="p-2.5 rounded-xl bg-white/5 border border-white/5">
-              <span className="text-[10px] text-slate-400 block">%CV</span>
-              <span className="font-mono font-bold text-sm text-cyan-400">{activeSlideStats.cv.toFixed(2)}%</span>
+            <div className="p-2.5 rounded-xl bg-cloud/5 border border-cloud/5">
+              <span className="text-[10px] text-navy-400 block">%CV</span>
+              <span className="font-mono font-bold text-sm text-navy-200">{activeSlideStats.cv.toFixed(2)}%</span>
             </div>
-            <div className="p-2.5 rounded-xl bg-white/5 border border-white/5">
-              <span className="text-[10px] text-slate-400 block">Batas UCL (+3SD)</span>
+            <div className="p-2.5 rounded-xl bg-cloud/5 border border-cloud/5">
+              <span className="text-[10px] text-navy-400 block">Batas UCL (+3SD)</span>
               <span className="font-mono font-bold text-sm text-rose-400">{activeSlideStats.ucl.toFixed(2)}</span>
             </div>
-            <div className="p-2.5 rounded-xl bg-white/5 border border-white/5">
-              <span className="text-[10px] text-slate-400 block">Pelanggaran Westgard</span>
-              <span className={`font-mono font-bold text-sm ${activeSlideViolations.length > 0 ? 'text-amber-400' : 'text-emerald-400'}`}>
+            <div className="p-2.5 rounded-xl bg-cloud/5 border border-cloud/5">
+              <span className="text-[10px] text-navy-400 block">Pelanggaran Westgard</span>
+              <span className={`font-mono font-bold text-sm ${activeSlideViolations.length > 0 ? 'text-gold-400' : 'text-emerald-400'}`}>
                 {activeSlideViolations.length} aturan
               </span>
             </div>
@@ -356,11 +357,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* ==================== KOLOM KIRI ==================== */}
         {/* DAFTAR PELANGGARAN ATURAN WESTGARD SELURUH PARAMETER */}
-        <div className="glass-card rounded-2xl p-5 border border-white/10 shadow-xl space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-white/10">
+        <div className="glass-card rounded-2xl p-5 border border-cloud/10 shadow-xl space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-cloud/10">
             <div className="flex items-center gap-2">
               <AlertOctagon className="w-5 h-5 text-rose-400" />
-              <h3 className="font-display font-semibold text-white text-sm">
+              <h3 className="font-display font-semibold text-cloud text-sm">
                 Pelanggaran Westgard Seluruh Parameter
               </h3>
             </div>
@@ -372,34 +373,34 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           {/* Filters & Search */}
           <div className="space-y-2.5">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-navy-400" />
               <input
                 type="text"
                 value={westgardSearch}
                 onChange={(e) => setWestgardSearch(e.target.value)}
                 placeholder="Cari parameter, sampel, atau departemen..."
-                className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-slate-900/90 border border-white/10 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+                className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-navy-900/90 border border-cloud/10 text-xs text-cloud placeholder-navy-500 focus:outline-none focus:border-gold-500"
               />
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               {/* Filter Severity */}
-              <div className="flex items-center gap-1 bg-white/5 p-0.5 rounded-lg border border-white/5 text-[11px]">
+              <div className="flex items-center gap-1 bg-cloud/5 p-0.5 rounded-lg border border-cloud/5 text-[11px]">
                 <button
                   onClick={() => setWestgardFilter('ALL')}
-                  className={`px-2 py-0.5 rounded-md ${westgardFilter === 'ALL' ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-400 hover:text-white'}`}
+                  className={`px-2 py-0.5 rounded-md ${westgardFilter === 'ALL' ? 'bg-gold-500 text-navy-950 font-semibold' : 'text-navy-400 hover:text-cloud'}`}
                 >
                   Semua ({paramViolationSummary.filter((p) => p.total > 0).length})
                 </button>
                 <button
                   onClick={() => setWestgardFilter('REJECTION')}
-                  className={`px-2 py-0.5 rounded-md ${westgardFilter === 'REJECTION' ? 'bg-rose-500 text-white font-semibold' : 'text-slate-400 hover:text-white'}`}
+                  className={`px-2 py-0.5 rounded-md ${westgardFilter === 'REJECTION' ? 'bg-rose-500 text-cloud font-semibold' : 'text-navy-400 hover:text-cloud'}`}
                 >
                   Rejection ({paramViolationSummary.filter((p) => p.rejections > 0).length})
                 </button>
                 <button
                   onClick={() => setWestgardFilter('WARNING')}
-                  className={`px-2 py-0.5 rounded-md ${westgardFilter === 'WARNING' ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'}`}
+                  className={`px-2 py-0.5 rounded-md ${westgardFilter === 'WARNING' ? 'bg-gold-500 text-navy-950 font-bold' : 'text-navy-400 hover:text-cloud'}`}
                 >
                   Warning ({paramViolationSummary.filter((p) => p.warnings > 0).length})
                 </button>
@@ -409,7 +410,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               <select
                 value={westgardSort}
                 onChange={(e: any) => setWestgardSort(e.target.value)}
-                className="px-2 py-1 rounded-lg bg-slate-900 border border-white/10 text-[11px] text-slate-300 focus:outline-none"
+                className="px-2 py-1 rounded-lg bg-navy-900 border border-cloud/10 text-[11px] text-navy-300 focus:outline-none"
               >
                 <option value="MOST">Pelanggaran Terbanyak</option>
                 <option value="LEAST">Pelanggaran Tersedikit</option>
@@ -422,19 +423,19 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           {/* Violations Item List */}
           <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1">
             {filteredViolations.length === 0 ? (
-              <div className="py-8 text-center text-slate-400 text-xs">
+              <div className="py-8 text-center text-navy-400 text-xs">
                 Tidak ada data pelanggaran yang sesuai dengan filter.
               </div>
             ) : (
               filteredViolations.map((item) => (
                 <div
                   key={item.key}
-                  className="p-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/5 transition-all text-xs space-y-2"
+                  className="p-3 rounded-xl bg-cloud/5 hover:bg-cloud/10 border border-cloud/5 transition-all text-xs space-y-2"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <h4 className="font-semibold text-white">{item.parameter}</h4>
-                      <p className="text-[11px] text-slate-400">
+                      <h4 className="font-semibold text-cloud">{item.parameter}</h4>
+                      <p className="text-[11px] text-navy-400">
                         {item.department} • {item.sample}
                       </p>
                     </div>
@@ -446,7 +447,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                         </span>
                       )}
                       {item.warnings > 0 && (
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-gold-500/20 text-gold-300 border border-gold-500/30">
                           {item.warnings} Warn
                         </span>
                       )}
@@ -454,11 +455,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                   </div>
 
                   {item.latestViolation && (
-                    <div className="p-2 rounded-lg bg-black/40 border border-white/5 text-[11px]">
+                    <div className="p-2 rounded-lg bg-black/40 border border-cloud/5 text-[11px]">
                       <span className="text-rose-300 font-mono font-bold mr-1.5">
                         [{item.latestViolation.rule}]
                       </span>
-                      <span className="text-slate-300 line-clamp-1">
+                      <span className="text-navy-300 line-clamp-1">
                         {item.latestViolation.description}
                       </span>
                     </div>
@@ -467,7 +468,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                   <div className="flex justify-end pt-1">
                     <button
                       onClick={() => onSelectAndNavigateToChart(item.department, item.sample, item.parameter)}
-                      className="flex items-center gap-1 text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 transition-colors"
+                      className="flex items-center gap-1 text-[11px] font-semibold text-gold-400 hover:text-gold-300 transition-colors"
                     >
                       <span>Buka Bagan Levey-Jennings</span>
                       <ChevronRight className="w-3.5 h-3.5" />
@@ -481,15 +482,15 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
         {/* ==================== KOLOM KANAN ==================== */}
         {/* PENGINGAT FREKUENSI PENGUJIAN (TESTING FREQUENCY REMINDER) */}
-        <div className="glass-card rounded-2xl p-5 border border-white/10 shadow-xl space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-white/10">
+        <div className="glass-card rounded-2xl p-5 border border-cloud/10 shadow-xl space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-cloud/10">
             <div className="flex items-center gap-2">
-              <Clock className="w-5 h-5 text-amber-400" />
-              <h3 className="font-display font-semibold text-white text-sm">
+              <Clock className="w-5 h-5 text-gold-400" />
+              <h3 className="font-display font-semibold text-cloud text-sm">
                 Pengingat Frekuensi Pengujian QC
               </h3>
             </div>
-            <span className="text-xs text-amber-400 font-bold">
+            <span className="text-xs text-gold-400 font-bold">
               {frequencyItems.filter((f) => f.isOverdue).length} Overdue
             </span>
           </div>
@@ -497,33 +498,33 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           {/* Filters & Search */}
           <div className="space-y-2.5">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-navy-400" />
               <input
                 type="text"
                 value={freqSearch}
                 onChange={(e) => setFreqSearch(e.target.value)}
                 placeholder="Cari parameter atau frekuensi uji..."
-                className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-slate-900/90 border border-white/10 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+                className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-navy-900/90 border border-cloud/10 text-xs text-cloud placeholder-navy-500 focus:outline-none focus:border-gold-500"
               />
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1 bg-white/5 p-0.5 rounded-lg border border-white/5 text-[11px]">
+              <div className="flex items-center gap-1 bg-cloud/5 p-0.5 rounded-lg border border-cloud/5 text-[11px]">
                 <button
                   onClick={() => setFreqStatusFilter('ALL')}
-                  className={`px-2 py-0.5 rounded-md ${freqStatusFilter === 'ALL' ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-400 hover:text-white'}`}
+                  className={`px-2 py-0.5 rounded-md ${freqStatusFilter === 'ALL' ? 'bg-gold-500 text-navy-950 font-semibold' : 'text-navy-400 hover:text-cloud'}`}
                 >
                   Semua ({frequencyItems.length})
                 </button>
                 <button
                   onClick={() => setFreqStatusFilter('OVERDUE')}
-                  className={`px-2 py-0.5 rounded-md ${freqStatusFilter === 'OVERDUE' ? 'bg-rose-500 text-white font-semibold' : 'text-slate-400 hover:text-white'}`}
+                  className={`px-2 py-0.5 rounded-md ${freqStatusFilter === 'OVERDUE' ? 'bg-rose-500 text-cloud font-semibold' : 'text-navy-400 hover:text-cloud'}`}
                 >
                   Overdue ({frequencyItems.filter((f) => f.isOverdue).length})
                 </button>
                 <button
                   onClick={() => setFreqStatusFilter('ON_SCHEDULE')}
-                  className={`px-2 py-0.5 rounded-md ${freqStatusFilter === 'ON_SCHEDULE' ? 'bg-emerald-600 text-white font-semibold' : 'text-slate-400 hover:text-white'}`}
+                  className={`px-2 py-0.5 rounded-md ${freqStatusFilter === 'ON_SCHEDULE' ? 'bg-emerald-600 text-cloud font-semibold' : 'text-navy-400 hover:text-cloud'}`}
                 >
                   On Schedule ({frequencyItems.filter((f) => !f.isOverdue).length})
                 </button>
@@ -532,7 +533,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               <select
                 value={freqIntervalFilter}
                 onChange={(e) => setFreqIntervalFilter(e.target.value)}
-                className="px-2 py-1 rounded-lg bg-slate-900 border border-white/10 text-[11px] text-slate-300 focus:outline-none"
+                className="px-2 py-1 rounded-lg bg-navy-900 border border-cloud/10 text-[11px] text-navy-300 focus:outline-none"
               >
                 <option value="ALL">Semua Frekuensi</option>
                 <option value="weekly">Mingguan (Weekly)</option>
@@ -545,7 +546,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           {/* Frequency Item List */}
           <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1">
             {filteredFrequencyItems.length === 0 ? (
-              <div className="py-8 text-center text-slate-400 text-xs">
+              <div className="py-8 text-center text-navy-400 text-xs">
                 Tidak ada data frekuensi pengujian yang cocok.
               </div>
             ) : (
@@ -553,12 +554,12 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 return (
                   <div
                     key={idx}
-                    className="p-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/5 transition-all text-xs space-y-2"
+                    className="p-3 rounded-xl bg-cloud/5 hover:bg-cloud/10 border border-cloud/5 transition-all text-xs space-y-2"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <h4 className="font-semibold text-white">{item.parameter}</h4>
-                        <p className="text-[11px] text-slate-400">
+                        <h4 className="font-semibold text-cloud">{item.parameter}</h4>
+                        <p className="text-[11px] text-navy-400">
                           {item.department} • {item.sample}
                         </p>
                       </div>
@@ -574,27 +575,29 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                       )}
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 text-[11px] p-2 rounded-lg bg-black/40 border border-white/5">
+                    <div className="grid grid-cols-2 gap-2 text-[11px] p-2 rounded-lg bg-black/40 border border-cloud/5">
                       <div>
-                        <span className="text-slate-400 block text-[10px]">Jadwal Rutin:</span>
-                        <strong className="text-amber-300">{item.frequency}</strong> (maks {item.intervalDays} hr)
+                        <span className="text-navy-400 block text-[10px]">Jadwal Rutin:</span>
+                        <strong className="text-gold-300">{item.frequency}</strong> (maks {item.intervalDays} hr)
                       </div>
                       <div>
-                        <span className="text-slate-400 block text-[10px]">Uji Terakhir:</span>
-                        <span className="text-slate-200">
+                        <span className="text-navy-400 block text-[10px]">Uji Terakhir:</span>
+                        <span className="text-navy-200">
                           {item.lastTestDate || 'Belum ada data'} ({item.daysSinceLastTest !== null ? `${item.daysSinceLastTest} hari lalu` : '-'})
                         </span>
                       </div>
                     </div>
 
                     <div className="flex items-center justify-end gap-2 pt-1">
-                      <button
-                        onClick={() => onNavigateToInput(item.department, item.sample, item.parameter)}
-                        className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 transition-all"
-                      >
-                        <PlusCircle className="w-3 h-3" />
-                        <span>Input QC Baru</span>
-                      </button>
+                      {onNavigateToInput && (
+                        <button
+                          onClick={() => onNavigateToInput!(item.department, item.sample, item.parameter)}
+                          className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-gold-500/10 hover:bg-gold-500/20 text-gold-300 border border-gold-500/30 transition-all"
+                        >
+                          <PlusCircle className="w-3 h-3" />
+                          <span>Input QC Baru</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

@@ -1,7 +1,38 @@
 @import "tailwindcss";
 
+/* Tema warna SQC: navy #282F44, emas #E6AF2E, emas muda #F5D061, abu terang #ECECEC */
+@theme {
+  --color-navy-50: #f3f4f7;
+  --color-navy-100: #e2e4ec;
+  --color-navy-200: #c5c9d8;
+  --color-navy-300: #a3a9c0;
+  --color-navy-400: #8189a6;
+  --color-navy-500: #636c8b;
+  --color-navy-600: #4b5370;
+  --color-navy-700: #394059;
+  --color-navy-800: #282f44;
+  --color-navy-900: #1f2536;
+  --color-navy-950: #171b28;
+
+  --color-gold-50: #fefaec;
+  --color-gold-100: #fcf0c8;
+  --color-gold-200: #f9e3a0;
+  --color-gold-300: #f5d061;
+  --color-gold-400: #eec044;
+  --color-gold-500: #e6af2e;
+  --color-gold-600: #c8921d;
+  --color-gold-700: #a2711a;
+  --color-gold-800: #7d561a;
+  --color-gold-900: #5f4117;
+  --color-gold-950: #3a2509;
+
+  --color-cloud: #ececec;
+}
+
 @layer base {
   body {
+    background-color: var(--color-navy-950);
+    color: var(--color-cloud);
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   }
 }
@@ -16,7 +47,7 @@
 
 /* Glassmorphism custom utilities */
 .glass-panel {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(40, 47, 68, 0.85);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -32,9 +63,9 @@
 }
 
 .glass-card {
-  background: rgba(15, 23, 42, 0.65);
+  background: rgba(40, 47, 68, 0.72);
   backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(236, 236, 236, 0.08);
 }
 
 /* Custom scrollbars */
@@ -43,7 +74,7 @@
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.5);
+  background: rgba(23, 27, 40, 0.6);
 }
 ::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.15);

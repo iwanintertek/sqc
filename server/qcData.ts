@@ -270,9 +270,14 @@ export function createDataService() {
     }
   }
 
+  // Versi data: berubah setiap kali data QC diubah lewat aplikasi; browser memuat ulang dataset bila versinya berbeda.
+  const bootId = Date.now().toString(36);
+  let changes = 0;
   const invalidate = () => {
     cache = null;
+    changes++;
   };
+  const version = () => `${bootId}.${changes}`;
 
   async function addResult(input: any, username: string): Promise<{ ok: true; point: QCDataPoint } | { ok: false; error: string }> {
     const department = text(input?.department, 120);
@@ -384,7 +389,7 @@ export function createDataService() {
     return rows[0];
   }
 
-  return { getDataset, lastError: () => lastError, invalidate, addResult, deleteResult, importCsv, counts };
+  return { getDataset, lastError: () => lastError, invalidate, version, addResult, deleteResult, importCsv, counts };
 }
 export type DataService = ReturnType<typeof createDataService>;
 

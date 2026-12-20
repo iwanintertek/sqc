@@ -1,16 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import {
   Database,
-  HardDrive,
   Upload,
   Download,
-  RefreshCw,
   Archive,
   CheckCircle2,
   AlertCircle
 } from 'lucide-react';
 
-interface SettingsTabProps {
+interface DataManagementTabProps {
   /** Dipanggil setelah impor berhasil supaya tampilan memuat ulang data. */
   onDataChanged: () => void | Promise<unknown>;
 }
@@ -50,7 +48,7 @@ const formatSize = (n: number) =>
 const formatTime = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '-';
 
-export const SettingsTab: React.FC<SettingsTabProps> = ({ onDataChanged }) => {
+export const DataManagementTab: React.FC<DataManagementTabProps> = ({ onDataChanged }) => {
   const [status, setStatus] = useState<StorageStatus | null>(null);
   const [statusError, setStatusError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -142,27 +140,20 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ onDataChanged }) => {
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       {/* Title */}
-      <div className="glass-card rounded-2xl p-6 border border-white/10 shadow-xl flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
-            <Database className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="font-display font-bold text-xl text-white">Database & Penyimpanan</h2>
-            <p className="text-xs text-slate-400">
-              Data QC tersimpan di PostgreSQL server; arsip impor dan cadangan tersimpan di RustFS.
-            </p>
-          </div>
+      <div className="glass-card rounded-2xl p-5 border border-cloud/10 shadow-xl flex items-center gap-3">
+        <div className="w-10 h-10 rounded-xl bg-gold-500/15 border border-gold-500/30 flex items-center justify-center text-gold-300">
+          <Database className="w-5 h-5" />
         </div>
-        <button
-          type="button"
-          onClick={loadStatus}
-          disabled={loading}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 disabled:opacity-50"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>Muat Ulang</span>
-        </button>
+        <div className="flex-1">
+          <h2 className="font-display font-bold text-xl text-cloud">Impor & Cadangan Data</h2>
+          <p className="text-xs text-navy-300">
+            {db
+              ? `${db.analysis_items} parameter · ${db.baseline_results} data baseline · ${db.qc_results} hasil QC harian${
+                  db.last_qc_date ? ` · QC terakhir ${db.last_qc_date}` : ''
+                }`
+              : 'Memuat ringkasan data…'}
+          </p>
+        </div>
       </div>
 
       {statusError && (
@@ -172,59 +163,13 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ onDataChanged }) => {
         </div>
       )}
 
-      {/* Status */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="glass-card rounded-2xl p-5 border border-white/10 shadow-xl space-y-3">
-          <div className="flex items-center gap-2 text-sm font-semibold text-white">
-            <Database className="w-4 h-4 text-amber-400" />
-            <span>PostgreSQL</span>
-            {db && <span className="ml-auto text-[11px] font-medium text-emerald-400">Terhubung</span>}
-          </div>
-          <dl className="grid grid-cols-2 gap-y-1.5 text-xs">
-            <dt className="text-slate-400">Parameter terdaftar</dt>
-            <dd className="text-right font-mono text-white">{db?.analysis_items ?? '-'}</dd>
-            <dt className="text-slate-400">Data baseline</dt>
-            <dd className="text-right font-mono text-white">{db?.baseline_results ?? '-'}</dd>
-            <dt className="text-slate-400">Hasil QC harian</dt>
-            <dd className="text-right font-mono text-white">{db?.qc_results ?? '-'}</dd>
-            <dt className="text-slate-400">Tanggal QC terakhir</dt>
-            <dd className="text-right font-mono text-white">{db?.last_qc_date ?? '-'}</dd>
-          </dl>
-        </div>
-
-        <div className="glass-card rounded-2xl p-5 border border-white/10 shadow-xl space-y-3">
-          <div className="flex items-center gap-2 text-sm font-semibold text-white">
-            <HardDrive className="w-4 h-4 text-cyan-400" />
-            <span>RustFS (S3)</span>
-            {st && (
-              <span
-                className={`ml-auto text-[11px] font-medium ${
-                  st.enabled && !st.error ? 'text-emerald-400' : 'text-amber-400'
-                }`}
-              >
-                {!st.enabled ? 'Belum dikonfigurasi' : st.error ? 'Gangguan' : 'Terhubung'}
-              </span>
-            )}
-          </div>
-          <dl className="grid grid-cols-2 gap-y-1.5 text-xs">
-            <dt className="text-slate-400">Bucket</dt>
-            <dd className="text-right font-mono text-white">{st?.bucket ?? '-'}</dd>
-            <dt className="text-slate-400">Jumlah cadangan</dt>
-            <dd className="text-right font-mono text-white">{status ? status.backups.length : '-'}</dd>
-            <dt className="text-slate-400">Cadangan terakhir</dt>
-            <dd className="text-right font-mono text-white">{formatTime(status?.backups[0]?.last_modified ?? null)}</dd>
-          </dl>
-          {st?.error && <p className="text-[11px] text-amber-300 break-words">{st.error}</p>}
-        </div>
-      </div>
-
       {/* Import CSV */}
-      <form onSubmit={handleImport} className="glass-card rounded-2xl p-6 border border-white/10 shadow-xl space-y-4">
-        <div className="flex items-center gap-2 pb-3 border-b border-white/10">
-          <Upload className="w-5 h-5 text-amber-400" />
-          <h3 className="font-display font-semibold text-white text-sm">Impor Data dari CSV</h3>
+      <form onSubmit={handleImport} className="glass-card rounded-2xl p-6 border border-cloud/10 shadow-xl space-y-4">
+        <div className="flex items-center gap-2 pb-3 border-b border-cloud/10">
+          <Upload className="w-5 h-5 text-gold-400" />
+          <h3 className="font-display font-semibold text-cloud text-sm">Impor Data dari CSV</h3>
         </div>
-        <p className="text-[11px] text-slate-400">
+        <p className="text-[11px] text-navy-400">
           Header yang dikenali: <span className="font-mono">Departemen, Sample, Parameter, Date, Result, Tested by, Catatan</span>{' '}
           (baseline & harian) atau <span className="font-mono">Departemen, Sample, Parameter, Frequency, …</span> (daftar parameter).
           Tanggal boleh <span className="font-mono">YYYY-MM-DD</span> atau <span className="font-mono">M/D/YYYY</span>. File asli
@@ -232,11 +177,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ onDataChanged }) => {
         </p>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <label className="block">
-            <span className="block text-[11px] font-medium text-slate-400 mb-1">Jenis data</span>
+            <span className="block text-[11px] font-medium text-navy-400 mb-1">Jenis data</span>
             <select
               value={kind}
               onChange={(e) => setKind(e.target.value as typeof kind)}
-              className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-white/10 text-white text-xs focus:outline-none focus:border-indigo-500"
+              className="w-full px-3 py-2 rounded-xl bg-navy-900 border border-cloud/10 text-cloud text-xs focus:outline-none focus:border-gold-500"
             >
               <option value="daily">{KIND_LABEL.daily}</option>
               <option value="baseline">{KIND_LABEL.baseline}</option>
@@ -244,23 +189,23 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ onDataChanged }) => {
             </select>
           </label>
           <label className="block">
-            <span className="block text-[11px] font-medium text-slate-400 mb-1">Mode</span>
+            <span className="block text-[11px] font-medium text-navy-400 mb-1">Mode</span>
             <select
               value={mode}
               onChange={(e) => setMode(e.target.value as typeof mode)}
-              className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-white/10 text-white text-xs focus:outline-none focus:border-indigo-500"
+              className="w-full px-3 py-2 rounded-xl bg-navy-900 border border-cloud/10 text-cloud text-xs focus:outline-none focus:border-gold-500"
             >
               <option value="append">Tambahkan ke data yang ada</option>
               <option value="replace">Ganti seluruh data jenis ini</option>
             </select>
           </label>
           <label className="block">
-            <span className="block text-[11px] font-medium text-slate-400 mb-1">File CSV</span>
+            <span className="block text-[11px] font-medium text-navy-400 mb-1">File CSV</span>
             <input
               type="file"
               accept=".csv,text/csv"
               onChange={(e) => setFile(e.target.files?.[0] || null)}
-              className="w-full text-xs text-slate-300 file:mr-2 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-white/10 file:text-white"
+              className="w-full text-xs text-navy-300 file:mr-2 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-cloud/10 file:text-cloud"
             />
           </label>
         </div>
@@ -280,7 +225,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ onDataChanged }) => {
               </span>
             </div>
             {report.duplicate_rows > 0 && (
-              <div className="text-amber-300">
+              <div className="text-gold-300">
                 {report.kind === 'analysis'
                   ? `${report.duplicate_rows} parameter muncul lebih dari sekali di file (digabung, baris terakhir dipakai).`
                   : `${report.duplicate_rows} baris identik dengan baris lain di file (tetap diimpor).`}
@@ -288,8 +233,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ onDataChanged }) => {
             )}
             {report.skipped > 0 && (
               <details>
-                <summary className="cursor-pointer text-amber-300">{report.skipped} baris dilewati</summary>
-                <ul className="mt-1 max-h-40 overflow-y-auto font-mono text-[11px] text-slate-300">
+                <summary className="cursor-pointer text-gold-300">{report.skipped} baris dilewati</summary>
+                <ul className="mt-1 max-h-40 overflow-y-auto font-mono text-[11px] text-navy-300">
                   {report.skipped_rows.map((s) => (
                     <li key={s.row}>
                       Baris {s.row}: {s.reason}
@@ -298,15 +243,15 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ onDataChanged }) => {
                 </ul>
               </details>
             )}
-            {report.archive_key && <div className="text-slate-400 font-mono text-[11px]">Arsip: {report.archive_key}</div>}
+            {report.archive_key && <div className="text-navy-400 font-mono text-[11px]">Arsip: {report.archive_key}</div>}
           </div>
         )}
 
-        <div className="flex justify-end pt-2 border-t border-white/10">
+        <div className="flex justify-end pt-2 border-t border-cloud/10">
           <button
             type="submit"
             disabled={importing}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold text-slate-950 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 shadow-md shadow-amber-500/20 transition-all disabled:opacity-50"
+            className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold text-navy-950 bg-gradient-to-r from-gold-400 to-gold-500 hover:from-gold-300 hover:to-gold-400 shadow-md shadow-gold-500/20 transition-all disabled:opacity-50"
           >
             <Upload className="w-4 h-4" />
             <span>{importing ? 'Mengimpor...' : 'Impor CSV'}</span>
@@ -315,38 +260,39 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ onDataChanged }) => {
       </form>
 
       {/* Backups */}
-      <div className="glass-card rounded-2xl p-6 border border-white/10 shadow-xl space-y-4">
-        <div className="flex items-center justify-between pb-3 border-b border-white/10">
+      <div className="glass-card rounded-2xl p-6 border border-cloud/10 shadow-xl space-y-4">
+        <div className="flex items-center justify-between pb-3 border-b border-cloud/10">
           <div className="flex items-center gap-2">
-            <Archive className="w-5 h-5 text-cyan-400" />
-            <h3 className="font-display font-semibold text-white text-sm">Cadangan Database (RustFS)</h3>
+            <Archive className="w-5 h-5 text-navy-200" />
+            <h3 className="font-display font-semibold text-cloud text-sm">Cadangan Database (RustFS)</h3>
           </div>
           <button
             type="button"
             onClick={handleBackup}
             disabled={backingUp || !st?.enabled}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 text-white border border-white/10 disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-cloud/5 hover:bg-cloud/10 text-cloud border border-cloud/10 disabled:opacity-50"
           >
             <Archive className="w-3.5 h-3.5" />
             <span>{backingUp ? 'Mencadangkan...' : 'Cadangkan Sekarang'}</span>
           </button>
         </div>
-        <p className="text-[11px] text-slate-400">
-          Cadangan otomatis dibuat setiap hari (30 terakhir disimpan). Isinya seluruh tabel database dalam format JSON terkompresi.
+        <p className="text-[11px] text-navy-400">
+          Cadangan otomatis dibuat setiap hari ke penyimpanan RustFS (30 terakhir disimpan). Isinya seluruh tabel database dalam format JSON terkompresi.
         </p>
+        {st?.error && <p className="text-[11px] text-rose-300 break-words">Penyimpanan cadangan bermasalah: {st.error}</p>}
         {backupMsg && (
           <div className={`text-xs ${backupMsg.ok ? 'text-emerald-300' : 'text-rose-300'}`}>{backupMsg.text}</div>
         )}
         {status && status.backups.length > 0 ? (
-          <ul className="divide-y divide-white/5 text-xs">
+          <ul className="divide-y divide-cloud/5 text-xs">
             {status.backups.map((b) => (
               <li key={b.key} className="flex items-center gap-3 py-2">
-                <span className="font-mono text-slate-200 truncate">{b.key.replace(/^backups\//, '')}</span>
-                <span className="ml-auto text-slate-400 whitespace-nowrap">{formatTime(b.last_modified)}</span>
-                <span className="text-slate-500 font-mono w-16 text-right">{formatSize(b.size)}</span>
+                <span className="font-mono text-navy-200 truncate">{b.key.replace(/^backups\//, '')}</span>
+                <span className="ml-auto text-navy-400 whitespace-nowrap">{formatTime(b.last_modified)}</span>
+                <span className="text-navy-500 font-mono w-16 text-right">{formatSize(b.size)}</span>
                 <a
                   href={`/api/admin/backups/download?key=${encodeURIComponent(b.key)}`}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+                  className="p-1.5 rounded-lg text-navy-400 hover:text-cloud hover:bg-cloud/10"
                   title="Unduh cadangan"
                 >
                   <Download className="w-3.5 h-3.5" />
@@ -355,7 +301,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ onDataChanged }) => {
             ))}
           </ul>
         ) : (
-          <p className="text-xs text-slate-500 italic">Belum ada cadangan.</p>
+          <p className="text-xs text-navy-500 italic">Belum ada cadangan.</p>
         )}
       </div>
     </div>

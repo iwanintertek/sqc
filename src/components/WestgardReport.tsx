@@ -14,16 +14,16 @@ export const WestgardReport: React.FC<WestgardReportProps> = ({
   return (
     <div className="space-y-4">
       {/* 1. Daftar Pelanggaran Terdeteksi */}
-      <div className="glass-card rounded-2xl p-5 border border-white/10 shadow-lg">
-        <div className="flex items-center justify-between pb-3 mb-4 border-b border-white/10">
+      <div className="glass-card rounded-2xl p-5 border border-cloud/10 shadow-lg">
+        <div className="flex items-center justify-between pb-3 mb-4 border-b border-cloud/10">
           <div className="flex items-center gap-2">
-            <AlertOctagon className="w-5 h-5 text-amber-400" />
-            <h3 className="font-display font-semibold text-white text-sm">
+            <AlertOctagon className="w-5 h-5 text-gold-400" />
+            <h3 className="font-display font-semibold text-cloud text-sm">
               Riwayat Evaluasi Multi-Aturan Westgard
             </h3>
           </div>
-          <span className="text-xs text-slate-400">
-            Total Temuan: <strong className="text-white">{violations.length}</strong>
+          <span className="text-xs text-navy-400">
+            Total Temuan: <strong className="text-cloud">{violations.length}</strong>
           </span>
         </div>
 
@@ -35,7 +35,7 @@ export const WestgardReport: React.FC<WestgardReportProps> = ({
             <p className="text-sm font-semibold text-emerald-300">
               Sistem Analisis Terkendali Sempurna (In Control)
             </p>
-            <p className="text-xs text-slate-400 max-w-md mx-auto">
+            <p className="text-xs text-navy-400 max-w-md mx-auto">
               Tidak ada pelanggaran aturan Westgard (1-3s, 2-2s, R-4s, 4-1s, 10-x) yang terdeteksi pada parameter ini.
             </p>
           </div>
@@ -49,7 +49,7 @@ export const WestgardReport: React.FC<WestgardReportProps> = ({
                   className={`p-3.5 rounded-xl border text-xs transition-all ${
                     isRejection
                       ? 'bg-rose-500/10 border-rose-500/30 text-rose-200'
-                      : 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                      : 'bg-gold-500/10 border-gold-500/30 text-gold-200'
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1.5">
@@ -57,26 +57,26 @@ export const WestgardReport: React.FC<WestgardReportProps> = ({
                       <span
                         className={`px-2 py-0.5 rounded-md font-bold text-[10px] uppercase font-mono ${
                           isRejection
-                            ? 'bg-rose-500 text-white shadow-sm shadow-rose-500/50'
-                            : 'bg-amber-500 text-slate-950 font-bold'
+                            ? 'bg-rose-500 text-cloud shadow-sm shadow-rose-500/50'
+                            : 'bg-gold-500 text-navy-950 font-bold'
                         }`}
                       >
                         Aturan {v.rule}
                       </span>
-                      <span className="font-semibold text-white">
+                      <span className="font-semibold text-cloud">
                         Run #{v.runNumber} ({v.date})
                       </span>
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-slate-300">
+                      <span className="font-mono text-navy-300">
                         Hasil: <strong>{v.value.toFixed(2)}</strong> ({v.zScore > 0 ? '+' : ''}{v.zScore} SD)
                       </span>
                       <span
                         className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
                           isRejection
                             ? 'bg-rose-500/20 text-rose-300'
-                            : 'bg-amber-500/20 text-amber-300'
+                            : 'bg-gold-500/20 text-gold-300'
                         }`}
                       >
                         {v.severity}
@@ -84,14 +84,14 @@ export const WestgardReport: React.FC<WestgardReportProps> = ({
                     </div>
                   </div>
 
-                  <p className="text-[11px] text-slate-300 mb-2 leading-relaxed">
+                  <p className="text-[11px] text-navy-300 mb-2 leading-relaxed">
                     {v.description}
                   </p>
 
-                  <div className="p-2 rounded-lg bg-black/30 border border-white/5 text-[11px] flex items-start gap-1.5">
-                    <Info className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
-                    <span className="text-slate-300">
-                      <strong className="text-amber-300">Tindakan Korektif Lab:</strong> {v.recommendation}
+                  <div className="p-2 rounded-lg bg-black/30 border border-cloud/5 text-[11px] flex items-start gap-1.5">
+                    <Info className="w-3.5 h-3.5 text-gold-400 shrink-0 mt-0.5" />
+                    <span className="text-navy-300">
+                      <strong className="text-gold-300">Tindakan Korektif Lab:</strong> {v.recommendation}
                     </span>
                   </div>
                 </div>
@@ -102,71 +102,71 @@ export const WestgardReport: React.FC<WestgardReportProps> = ({
       </div>
 
       {/* 2. Panduan Referensi Aturan Westgard */}
-      <div className="glass-card rounded-2xl p-5 border border-white/10 shadow-lg">
-        <div className="flex items-center gap-2 pb-3 mb-3 border-b border-white/10">
-          <BookOpen className="w-4 h-4 text-indigo-400" />
-          <h4 className="font-display font-semibold text-sm text-white">
+      <div className="glass-card rounded-2xl p-5 border border-cloud/10 shadow-lg">
+        <div className="flex items-center gap-2 pb-3 mb-3 border-b border-cloud/10">
+          <BookOpen className="w-4 h-4 text-gold-400" />
+          <h4 className="font-display font-semibold text-sm text-cloud">
             Pedoman Standar Multi-Aturan Westgard (SQC)
           </h4>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-          <div className="p-3 rounded-xl bg-white/5 border border-rose-500/20">
+          <div className="p-3 rounded-xl bg-cloud/5 border border-rose-500/20">
             <div className="flex items-center justify-between mb-1">
               <strong className="text-rose-400 font-mono">1-3s (Rejection)</strong>
               <span className="text-[10px] px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300">Tolak Batch</span>
             </div>
-            <p className="text-slate-300 text-[11px]">
+            <p className="text-navy-300 text-[11px]">
               1 titik berada di luar batas Mean ± 3SD. Mengindikasikan terjadinya <em>Random Error</em> parah atau pergeseran instrumen mendadak.
             </p>
           </div>
 
-          <div className="p-3 rounded-xl bg-white/5 border border-rose-500/20">
+          <div className="p-3 rounded-xl bg-cloud/5 border border-rose-500/20">
             <div className="flex items-center justify-between mb-1">
               <strong className="text-rose-400 font-mono">2-2s (Rejection)</strong>
               <span className="text-[10px] px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300">Tolak Batch</span>
             </div>
-            <p className="text-slate-300 text-[11px]">
+            <p className="text-navy-300 text-[11px]">
               2 titik berturut-turut sama-sama melebihi +2SD atau -2SD. Mengindikasikan <em>Systematic Error</em> (bias kalibrasi / standar).
             </p>
           </div>
 
-          <div className="p-3 rounded-xl bg-white/5 border border-rose-500/20">
+          <div className="p-3 rounded-xl bg-cloud/5 border border-rose-500/20">
             <div className="flex items-center justify-between mb-1">
               <strong className="text-rose-400 font-mono">R-4s (Rejection)</strong>
               <span className="text-[10px] px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300">Tolak Batch</span>
             </div>
-            <p className="text-slate-300 text-[11px]">
+            <p className="text-navy-300 text-[11px]">
               Selisih nilai antara 2 titik berurutan &gt; 4SD (satu titik &gt; +2SD dan titik lainnya &lt; -2SD). Mengindikasikan <em>Random Error</em> ekstrem.
             </p>
           </div>
 
-          <div className="p-3 rounded-xl bg-white/5 border border-amber-500/20">
+          <div className="p-3 rounded-xl bg-cloud/5 border border-gold-500/20">
             <div className="flex items-center justify-between mb-1">
-              <strong className="text-amber-400 font-mono">4-1s (Warning)</strong>
-              <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300">Peringatan</span>
+              <strong className="text-gold-400 font-mono">4-1s (Warning)</strong>
+              <span className="text-[10px] px-1.5 py-0.2 rounded bg-gold-500/20 text-gold-300">Peringatan</span>
             </div>
-            <p className="text-slate-300 text-[11px]">
+            <p className="text-navy-300 text-[11px]">
               4 titik berurutan berada di satu sisi yang sama melebihi ±1SD. Menunjukkan pergeseran sistematis awal (Systematic Shift).
             </p>
           </div>
 
-          <div className="p-3 rounded-xl bg-white/5 border border-amber-500/20">
+          <div className="p-3 rounded-xl bg-cloud/5 border border-gold-500/20">
             <div className="flex items-center justify-between mb-1">
-              <strong className="text-amber-400 font-mono">10-x (Warning)</strong>
-              <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300">Peringatan</span>
+              <strong className="text-gold-400 font-mono">10-x (Warning)</strong>
+              <span className="text-[10px] px-1.5 py-0.2 rounded bg-gold-500/20 text-gold-300">Peringatan</span>
             </div>
-            <p className="text-slate-300 text-[11px]">
+            <p className="text-navy-300 text-[11px]">
               10 titik berurutan berada di sisi yang sama terhadap garis Mean. Mengindikasikan drift/pergeseran jangka panjang pada instrumen atau reagen.
             </p>
           </div>
 
-          <div className="p-3 rounded-xl bg-white/5 border border-indigo-500/20">
+          <div className="p-3 rounded-xl bg-cloud/5 border border-gold-500/20">
             <div className="flex items-center justify-between mb-1">
-              <strong className="text-indigo-300 font-mono">Tindakan Lanjutan</strong>
-              <span className="text-[10px] px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-300">SOP Lab</span>
+              <strong className="text-gold-300 font-mono">Tindakan Lanjutan</strong>
+              <span className="text-[10px] px-1.5 py-0.2 rounded bg-gold-500/20 text-gold-300">SOP Lab</span>
             </div>
-            <p className="text-slate-300 text-[11px]">
+            <p className="text-navy-300 text-[11px]">
               Jika aturan Rejection terlanggar: tahan pelaporan data analit sampel, periksa reagen/standar baru, lakukan kalibrasi ulang, dan jalankan kontrol baru.
             </p>
           </div>

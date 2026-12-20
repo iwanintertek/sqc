@@ -87,44 +87,44 @@ export const DataInputTab: React.FC<DataInputTabProps> = ({
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       {/* Title */}
-      <div className="glass-card rounded-2xl p-6 border border-white/10 shadow-xl">
+      <div className="glass-card rounded-2xl p-6 border border-cloud/10 shadow-xl">
         <div className="flex items-center gap-3 mb-2">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-500 to-indigo-600 flex items-center justify-center text-slate-950 shadow-lg shadow-amber-500/20">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-gold-500 to-gold-600 flex items-center justify-center text-navy-950 shadow-lg shadow-gold-500/20">
             <PlusCircle className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="font-display font-bold text-xl text-white">
+            <h2 className="font-display font-bold text-xl text-cloud">
               Perekaman Data Kendali Mutu (QC Entry)
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-navy-400">
               Formulir input hasil pengujian laboratorium real-time
             </p>
           </div>
         </div>
 
         {/* Current Active Selection Info */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-white/5 border border-white/10 text-xs mt-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-cloud/5 border border-cloud/10 text-xs mt-4">
           <div className="flex items-center gap-2">
-            <Layers className="w-4 h-4 text-indigo-400 shrink-0" />
+            <Layers className="w-4 h-4 text-gold-400 shrink-0" />
             <div>
-              <span className="text-[10px] text-slate-400 block">Departemen</span>
-              <strong className="text-white truncate block">{department}</strong>
+              <span className="text-[10px] text-navy-400 block">Departemen</span>
+              <strong className="text-cloud truncate block">{department}</strong>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <TestTube2 className="w-4 h-4 text-amber-400 shrink-0" />
+            <TestTube2 className="w-4 h-4 text-gold-400 shrink-0" />
             <div>
-              <span className="text-[10px] text-slate-400 block">Sampel / Kontrol</span>
-              <strong className="text-white truncate block">{sample}</strong>
+              <span className="text-[10px] text-navy-400 block">Sampel / Kontrol</span>
+              <strong className="text-cloud truncate block">{sample}</strong>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <Sliders className="w-4 h-4 text-cyan-400 shrink-0" />
+            <Sliders className="w-4 h-4 text-navy-200 shrink-0" />
             <div>
-              <span className="text-[10px] text-slate-400 block">Parameter Analisis</span>
-              <strong className="text-white truncate block">{parameter}</strong>
+              <span className="text-[10px] text-navy-400 block">Parameter Analisis</span>
+              <strong className="text-cloud truncate block">{parameter}</strong>
             </div>
           </div>
         </div>
@@ -137,12 +137,12 @@ export const DataInputTab: React.FC<DataInputTabProps> = ({
             <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
             <div>
               <strong className="font-bold block text-sm">Perekaman Berhasil!</strong>
-              <p className="mt-0.5 text-slate-300">{submitStatus.message}</p>
+              <p className="mt-0.5 text-navy-300">{submitStatus.message}</p>
             </div>
           </div>
           <button
             onClick={onNavigateToChart}
-            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shrink-0 transition-all shadow-md"
+            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-cloud font-bold text-xs shrink-0 transition-all shadow-md"
           >
             Lihat di Bagan
           </button>
@@ -154,18 +154,18 @@ export const DataInputTab: React.FC<DataInputTabProps> = ({
           <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
           <div>
             <strong className="font-bold block text-sm">Gagal Menyimpan Data</strong>
-            <p className="mt-0.5 text-slate-300">{submitStatus.message}</p>
+            <p className="mt-0.5 text-navy-300">{submitStatus.message}</p>
           </div>
         </div>
       )}
 
       {/* Entry Form */}
-      <form onSubmit={handleSubmit} className="glass-card rounded-2xl p-6 border border-white/10 shadow-xl space-y-5">
+      <form onSubmit={handleSubmit} className="glass-card rounded-2xl p-6 border border-cloud/10 shadow-xl space-y-5">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {/* Tanggal */}
           <div>
-            <label className="flex items-center gap-1.5 text-xs font-medium text-slate-300 mb-1.5">
-              <Calendar className="w-3.5 h-3.5 text-amber-400" />
+            <label className="flex items-center gap-1.5 text-xs font-medium text-navy-300 mb-1.5">
+              <Calendar className="w-3.5 h-3.5 text-gold-400" />
               <span>Tanggal Pengujian</span>
             </label>
             <input
@@ -173,14 +173,14 @@ export const DataInputTab: React.FC<DataInputTabProps> = ({
               value={date}
               onChange={(e) => setDate(e.target.value)}
               required
-              className="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-white/10 text-white text-xs focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+              className="w-full px-3 py-2.5 rounded-xl bg-navy-900 border border-cloud/10 text-cloud text-xs focus:outline-none focus:border-gold-500 focus:ring-1 focus:ring-gold-500"
             />
           </div>
 
           {/* Analis (Tested By) */}
           <div>
-            <label className="flex items-center gap-1.5 text-xs font-medium text-slate-300 mb-1.5">
-              <User className="w-3.5 h-3.5 text-indigo-400" />
+            <label className="flex items-center gap-1.5 text-xs font-medium text-navy-300 mb-1.5">
+              <User className="w-3.5 h-3.5 text-gold-400" />
               <span>Nama Analis (Tested By)</span>
             </label>
             <input
@@ -189,19 +189,19 @@ export const DataInputTab: React.FC<DataInputTabProps> = ({
               onChange={(e) => setAnalyst(e.target.value)}
               placeholder="e.g. Budi Santoso, S.Si"
               required
-              className="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-white/10 text-white text-xs focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+              className="w-full px-3 py-2.5 rounded-xl bg-navy-900 border border-cloud/10 text-cloud text-xs focus:outline-none focus:border-gold-500 focus:ring-1 focus:ring-gold-500"
             />
           </div>
         </div>
 
         {/* Hasil Pengukuran */}
         <div>
-          <label className="flex items-center justify-between text-xs font-medium text-slate-300 mb-1.5">
+          <label className="flex items-center justify-between text-xs font-medium text-navy-300 mb-1.5">
             <span className="flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+              <Sparkles className="w-3.5 h-3.5 text-navy-200" />
               <span>Hasil Pengukuran QC (Measurement Value)</span>
             </span>
-            <span className="text-[11px] text-slate-400 font-mono">
+            <span className="text-[11px] text-navy-400 font-mono">
               Target Mean: <strong>{stats.mean.toFixed(2)}</strong> ± {stats.sd.toFixed(2)} SD
             </span>
           </label>
@@ -211,15 +211,15 @@ export const DataInputTab: React.FC<DataInputTabProps> = ({
             onChange={(e) => setValueStr(e.target.value)}
             placeholder={`Masukkan nilai (e.g. ${stats.mean.toFixed(2)})`}
             required
-            className="w-full px-4 py-3 rounded-xl bg-slate-900 border border-white/10 text-white font-mono text-base font-bold placeholder-slate-600 focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500"
+            className="w-full px-4 py-3 rounded-xl bg-navy-900 border border-cloud/10 text-cloud font-mono text-base font-bold placeholder-navy-600 focus:outline-none focus:border-navy-300 focus:ring-1 focus:ring-navy-300"
           />
 
           {/* Instant Z-Score Indicator */}
           {isValidNumber && (
-            <div className="mt-2.5 p-3 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between text-xs">
-              <span className="text-slate-400">Penyimpangan SD yang Diprediksi:</span>
+            <div className="mt-2.5 p-3 rounded-xl bg-cloud/5 border border-cloud/10 flex items-center justify-between text-xs">
+              <span className="text-navy-400">Penyimpangan SD yang Diprediksi:</span>
               <div className="flex items-center gap-2">
-                <span className="font-mono font-bold text-white text-sm">
+                <span className="font-mono font-bold text-cloud text-sm">
                   {previewZ > 0 ? '+' : ''}{previewZ.toFixed(2)} SD
                 </span>
                 {Math.abs(previewZ) > 3 ? (
@@ -227,7 +227,7 @@ export const DataInputTab: React.FC<DataInputTabProps> = ({
                     Melebihi 3SD (Akan Terjadi Rejection)
                   </span>
                 ) : Math.abs(previewZ) > 2 ? (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gold-500/20 text-gold-300 border border-gold-500/30">
                     Melebihi 2SD (Zona Peringatan)
                   </span>
                 ) : (
@@ -242,8 +242,8 @@ export const DataInputTab: React.FC<DataInputTabProps> = ({
 
         {/* Catatan / Keterangan */}
         <div>
-          <label className="flex items-center gap-1.5 text-xs font-medium text-slate-300 mb-1.5">
-            <FileText className="w-3.5 h-3.5 text-slate-400" />
+          <label className="flex items-center gap-1.5 text-xs font-medium text-navy-300 mb-1.5">
+            <FileText className="w-3.5 h-3.5 text-navy-400" />
             <span>Catatan Tambahan (Opsional)</span>
           </label>
           <input
@@ -251,13 +251,13 @@ export const DataInputTab: React.FC<DataInputTabProps> = ({
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Kondisi pengujian, nomor lot reagen, atau pemeliharaan alat..."
-            className="w-full px-3 py-2 text-xs rounded-xl bg-slate-900 border border-white/10 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+            className="w-full px-3 py-2 text-xs rounded-xl bg-navy-900 border border-cloud/10 text-cloud placeholder-navy-500 focus:outline-none focus:border-gold-500"
           />
         </div>
 
         {/* Information box regarding sync mode */}
-        <div className="p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-[11px] text-indigo-300 flex items-start gap-2">
-          <Info className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
+        <div className="p-3 rounded-xl bg-gold-500/10 border border-gold-500/20 text-[11px] text-gold-300 flex items-start gap-2">
+          <Info className="w-4 h-4 text-gold-400 shrink-0 mt-0.5" />
           <span>
             Data tersimpan di database server SQC dan langsung dipakai untuk evaluasi Westgard semua pengguna.
           </span>
@@ -268,7 +268,7 @@ export const DataInputTab: React.FC<DataInputTabProps> = ({
           <button
             type="submit"
             disabled={isSubmitting}
-            className="flex items-center gap-2 px-6 py-2.5 rounded-xl text-xs font-bold text-slate-950 bg-gradient-to-r from-amber-400 via-amber-500 to-indigo-500 hover:from-amber-300 hover:to-indigo-400 shadow-lg shadow-amber-500/20 transition-all disabled:opacity-50"
+            className="flex items-center gap-2 px-6 py-2.5 rounded-xl text-xs font-bold text-navy-950 bg-gradient-to-r from-gold-400 via-gold-500 to-gold-500 hover:from-gold-300 hover:to-gold-400 shadow-lg shadow-gold-500/20 transition-all disabled:opacity-50"
           >
             <Send className="w-4 h-4" />
             <span>{isSubmitting ? 'Menyimpan QC...' : 'Simpan & Plot Hasil QC'}</span>

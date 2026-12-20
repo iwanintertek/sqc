@@ -1,15 +1,34 @@
-// Login sisi server: pengguna di DATA_DIR/users.json, hash scrypt, cookie sesi stateless bertanda tangan HMAC.
+// Login sisi server: pengguna di database (dokumen "users"), hash scrypt, cookie sesi stateless bertanda tangan HMAC.
+// Hak akses per peran disimpan di dokumen "role-permissions" (lihat src/types/permissions.ts).
 import crypto from 'node:crypto';
 import express, { NextFunction, Request, Response, Router } from 'express';
 import { DocStore } from './store';
+import {
+  Role,
+  ROLE_LABELS,
+  Permission,
+  RolePermissions,
+  DEFAULT_ROLE_PERMISSIONS,
+  resolvePermissions
+} from '../src/types/permissions';
 
-export type Role = 'admin' | 'analis' | 'viewer';
-export const ROLES: { value: Role; label: string }[] = [
-  { value: 'admin', label: 'Administrator QC' },
-  { value: 'analis', label: 'Analis QC' },
-  { value: 'viewer', label: 'Peninjau (Hanya Lihat)' }
-];
+export type { Role } from '../src/types/permissions';
+export const ROLES: { value: Role; label: string }[] = (Object.keys(ROLE_LABELS) as Role[]).map((value) => ({
+  value,
+  label: ROLE_LABELS[value]
+}));
 export const isRole = (r: unknown): r is Role => ROLES.some((x) => x.value === r);
+
+export interface RolePermissionsFile {
+  roles: RolePermissions;
+  updated_at: string | null;
+  updated_by: string | null;
+}
+export const defaultRolePermissions = (): RolePermissionsFile => ({
+  roles: structuredClone(DEFAULT_ROLE_PERMISSIONS),
+  updated_at: null,
+  updated_by: null
+});
 
 export interface User {
   id: string;
@@ -81,7 +100,12 @@ export interface UsersFile {
   users: User[];
 }
 
-export function createUserService(store: DocStore<UsersFile>) {
+type OpResult<T> = { ok: true; value: T } | { ok: false; status: number; error: string };
+const okR = <T>(value: T): OpResult<T> => ({ ok: true, value });
+const errR = (status: number, error: string): OpResult<never> => ({ ok: false, status, error });
+const validName = (n: unknown) => !!String(n ?? '').trim() && String(n).length <= 120;
+
+export function createUserService(store: DocStore<UsersFile>, rolesStore: DocStore<RolePermissionsFile>) {
   const all = () => store.get().users;
   const byId = (id: string) => all().find((u) => u.id === id);
   const byUsername = (username: string) => {
@@ -89,13 +113,91 @@ export function createUserService(store: DocStore<UsersFile>) {
     return all().find((x) => x.username.toLowerCase() === u);
   };
   const activeAdminCount = () => all().filter((u) => u.role === 'admin' && u.active).length;
+  const permissionsFor = (u: Pick<User, 'role'>): Permission[] => resolvePermissions(u.role, rolesStore.get().roles);
+
+  async function createUser(input: { username?: unknown; name?: unknown; role?: unknown; password?: unknown }): Promise<OpResult<User>> {
+    const uname = String(input.username || '').trim().toLowerCase();
+    if (!USERNAME_RE.test(uname)) return errR(400, 'Username 3–64 karakter: huruf kecil, angka, titik, minus, garis bawah.');
+    if (!validName(input.name)) return errR(400, 'Nama wajib diisi (maks. 120 karakter).');
+    if (!isRole(input.role)) return errR(400, 'Peran tidak valid.');
+    if (String(input.password || '').length < MIN_PASSWORD) return errR(400, `Password minimal ${MIN_PASSWORD} karakter.`);
+    const role = input.role;
+    const hash = await hashPassword(String(input.password));
+    const created = await store.update((d) => {
+      if (d.users.some((u) => u.username.toLowerCase() === uname)) return null;
+      const u: User = {
+        id: crypto.randomUUID(),
+        username: uname,
+        name: String(input.name).trim(),
+        password_hash: hash,
+        role,
+        active: true,
+        session_version: 1,
+        created_at: new Date().toISOString(),
+        last_login_at: null
+      };
+      d.users.push(u);
+      return u;
+    });
+    return created ? okR(created) : errR(409, 'Username sudah dipakai.');
+  }
+
+  /** Ubah nama/peran/status. actorId (opsional) mencegah admin menonaktifkan atau menurunkan dirinya sendiri. */
+  async function updateUser(
+    id: string,
+    input: { name?: unknown; role?: unknown; active?: unknown },
+    actorId?: string
+  ): Promise<OpResult<User>> {
+    const { name, role, active } = input;
+    if (role !== undefined && !isRole(role)) return errR(400, 'Peran tidak valid.');
+    if (name !== undefined && !validName(name)) return errR(400, 'Nama wajib diisi (maks. 120 karakter).');
+    const out = await store.update((d): OpResult<User> => {
+      const u = d.users.find((x) => x.id === id);
+      if (!u) return errR(404, 'Pengguna tidak ditemukan.');
+      const nextRole = role === undefined ? u.role : (role as Role);
+      const nextActive = active === undefined ? u.active : !!active;
+      if (actorId && u.id === actorId && (nextRole !== u.role || !nextActive)) {
+        return errR(400, 'Anda tidak dapat mengubah peran atau menonaktifkan akun Anda sendiri.');
+      }
+      const activeAdmins = d.users.filter((x) => x.role === 'admin' && x.active).length;
+      if (u.role === 'admin' && u.active && (nextRole !== 'admin' || !nextActive) && activeAdmins <= 1) {
+        return errR(400, 'Harus ada minimal satu Administrator QC aktif.');
+      }
+      const changedAccess = nextRole !== u.role || nextActive !== u.active;
+      if (name !== undefined) u.name = String(name).trim();
+      u.role = nextRole;
+      u.active = nextActive;
+      if (changedAccess) u.session_version += 1; // sesi lama langsung mati
+      return okR({ ...u });
+    });
+    return out;
+  }
+
+  async function resetPassword(id: string, password: unknown): Promise<OpResult<true>> {
+    const pw = String(password || '');
+    if (pw.length < MIN_PASSWORD) return errR(400, `Password minimal ${MIN_PASSWORD} karakter.`);
+    const hash = await hashPassword(pw);
+    const ok = await store.update((d) => {
+      const u = d.users.find((x) => x.id === id);
+      if (!u) return false;
+      u.password_hash = hash;
+      u.session_version += 1;
+      return true;
+    });
+    return ok ? okR(true as const) : errR(404, 'Pengguna tidak ditemukan.');
+  }
 
   return {
     store,
+    rolesStore,
     all,
     byId,
     byUsername,
     activeAdminCount,
+    permissionsFor,
+    createUser,
+    updateUser,
+    resetPassword,
     toPublic(u: User): PublicUser {
       return { id: u.id, username: u.username, name: u.name, role: u.role };
     }
@@ -220,13 +322,15 @@ export function createAuth(users: UserService, opts: { isProd: boolean }) {
     next();
   };
 
-  const requireAdmin = (req: Request, res: Response, next: NextFunction) => {
-    if (!req.user || req.user.role !== 'admin') {
-      res.status(403).json({ error: 'Hanya Administrator QC yang boleh mengakses pengaturan ini.' });
+  const requirePermission = (perm: Permission) => (req: Request, res: Response, next: NextFunction) => {
+    if (!req.user || !users.permissionsFor(req.user).includes(perm)) {
+      res.status(403).json({ error: 'Anda tidak memiliki hak akses untuk tindakan ini.' });
       return;
     }
     next();
   };
+
+  const sessionPayload = (u: User) => ({ user: users.toPublic(u), permissions: users.permissionsFor(u) });
 
   // ---------- Login throttling (in-memory) ----------
   const WINDOW_MS = 15 * 60 * 1000;
@@ -294,7 +398,7 @@ export function createAuth(users: UserService, opts: { isProd: boolean }) {
       });
       const fresh = users.byId(u.id)!;
       issue(res, fresh);
-      res.json({ user: users.toPublic(fresh) });
+      res.json(sessionPayload(fresh));
     } catch (e: any) {
       console.error('[SQC Auth] login error:', e?.message || e);
       res.status(500).json({ error: 'Terjadi kesalahan saat masuk.' });
@@ -307,8 +411,35 @@ export function createAuth(users: UserService, opts: { isProd: boolean }) {
   });
 
   router.get('/me', requireAuth, (req: Request, res: Response) => {
-    res.json({ user: users.toPublic(req.user!) });
+    res.json(sessionPayload(req.user!));
   });
 
-  return { router, requireAuth, requireAdmin, readSession };
+  // Ganti password sendiri (butuh password lama). Sesi lain ikut berakhir; sesi ini diperbarui.
+  router.post('/change-password', requireAuth, async (req: Request, res: Response) => {
+    try {
+      const current = String(req.body?.current_password || '');
+      const next = String(req.body?.new_password || '');
+      const u = req.user!;
+      if (!(await verifyPassword(current, u.password_hash))) {
+        res.status(400).json({ error: 'Password lama salah.' });
+        return;
+      }
+      if (next === current) {
+        res.status(400).json({ error: 'Password baru harus berbeda dari password lama.' });
+        return;
+      }
+      const r = await users.resetPassword(u.id, next);
+      if (!r.ok) {
+        res.status(r.status).json({ error: r.error });
+        return;
+      }
+      issue(res, users.byId(u.id)!);
+      res.json({ ok: true });
+    } catch (e: any) {
+      console.error('[SQC Auth] change-password error:', e?.message || e);
+      res.status(500).json({ error: 'Gagal mengganti password.' });
+    }
+  });
+
+  return { router, requireAuth, requirePermission, readSession };
 }

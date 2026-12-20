@@ -4,7 +4,18 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { DocStore } from './server/store';
 import { initDatabase, pool } from './server/db';
-import { createUserService, createAuth, bootstrapAdmin, UsersFile } from './server/auth';
+import {
+  createUserService,
+  createAuth,
+  bootstrapAdmin,
+  UsersFile,
+  RolePermissionsFile,
+  defaultRolePermissions,
+  ROLES,
+  User
+} from './server/auth';
+import { createNotificationRouter, defaultNotificationReads, NotificationReadsFile, unreadCount } from './server/notifications';
+import { PERMISSIONS, RolePermissions, isPermission } from './src/types/permissions';
 import {
   createDataService,
   IMPORT_KINDS,
@@ -30,7 +41,9 @@ async function startServer() {
   await initStorage();
   const usersStore = await DocStore.open<UsersFile>('users', () => ({ users: [] }));
   const journalStore = await DocStore.open<HubJournalFile>('hub-journal', defaultJournal);
-  const users = createUserService(usersStore);
+  const rolesStore = await DocStore.open<RolePermissionsFile>('role-permissions', defaultRolePermissions);
+  const readsStore = await DocStore.open<NotificationReadsFile>('notification-reads', defaultNotificationReads);
+  const users = createUserService(usersStore, rolesStore);
   const auth = createAuth(users, { isProd });
   const dataService = createDataService();
   const hub = createHubConnector({ users, data: dataService, journal: journalStore });
@@ -82,50 +95,64 @@ async function startServer() {
   // Semua API lain di bawah ini wajib login.
   app.use('/api', auth.requireAuth);
 
-  const requireWriter = (req: Request, res: Response, next: NextFunction) => {
-    if (!req.user || (req.user.role !== 'admin' && req.user.role !== 'analis')) {
-      res.status(403).json({ error: 'Peran Anda hanya boleh melihat data.' });
-      return;
-    }
-    next();
-  };
+  const can = auth.requirePermission;
   const fail500 = (res: Response, what: string, e: any) => {
     console.error(`[SQC Server] ${what}:`, e?.message || e);
     res.status(e?.status && e.status < 500 ? e.status : 500).json({ error: e?.status && e.status < 500 ? e.message : `${what}.` });
   };
 
-  // 2. Dataset QC dari database (baseline, hasil harian, daftar parameter)
+  // Data berubah → pindai ulang notifikasi (tanpa menunggu).
+  const dataChanged = () => void hub.scan();
+
+  // 2. Sinkron otomatis: browser memanggil ini berkala untuk versi data, jumlah notifikasi, dan hak akses terbaru.
+  app.get('/api/sync', (req: Request, res: Response) => {
+    const u = req.user!;
+    const permissions = users.permissionsFor(u);
+    res.json({
+      data_version: dataService.version(),
+      unread_notifications: permissions.includes('notifications.view')
+        ? unreadCount(journalStore, readsStore, u.id, u.created_at)
+        : 0,
+      user: users.toPublic(u),
+      permissions
+    });
+  });
+
+  // 3. Dataset QC dari database (baseline, hasil harian, daftar parameter)
   app.get('/api/dataset', async (_req: Request, res: Response) => {
     try {
+      const version = dataService.version();
       const loaded = await dataService.getDataset();
-      res.json({ ...loaded.dataset, fetchedAt: loaded.fetchedAt, stale: loaded.stale });
+      res.json({ ...loaded.dataset, version, fetchedAt: loaded.fetchedAt, stale: loaded.stale });
     } catch (e: any) {
       fail500(res, 'Gagal membaca data QC dari database', e);
     }
   });
 
-  // 3. Tambah hasil QC (admin & analis)
-  app.post('/api/results', requireWriter, async (req: Request, res: Response) => {
+  // 4. Tambah hasil QC
+  app.post('/api/results', can('results.create'), async (req: Request, res: Response) => {
     try {
       const r = await dataService.addResult(req.body, req.user!.username);
       if (!r.ok) {
         res.status(400).json({ error: r.error });
         return;
       }
+      dataChanged();
       res.status(201).json({ point: r.point });
     } catch (e: any) {
       fail500(res, 'Gagal menyimpan hasil QC', e);
     }
   });
 
-  // 4. Hapus hasil QC (admin)
-  app.delete('/api/results/:id', auth.requireAdmin, async (req: Request, res: Response) => {
+  // 5. Hapus hasil QC
+  app.delete('/api/results/:id', can('results.delete'), async (req: Request, res: Response) => {
     try {
       const ok = await dataService.deleteResult(String(req.params.id));
       if (!ok) {
         res.status(404).json({ error: 'Data tidak ditemukan.' });
         return;
       }
+      dataChanged();
       res.json({ ok: true });
     } catch (e: any) {
       fail500(res, 'Gagal menghapus hasil QC', e);
@@ -133,7 +160,7 @@ async function startServer() {
   });
 
   // 5. Administrasi penyimpanan (admin)
-  app.get('/api/admin/storage', auth.requireAdmin, async (_req: Request, res: Response) => {
+  app.get('/api/admin/storage', can('data.manage'), async (_req: Request, res: Response) => {
     try {
       const counts = await dataService.counts();
       const storage = storageInfo();
@@ -152,7 +179,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/backup', auth.requireAdmin, async (req: Request, res: Response) => {
+  app.post('/api/admin/backup', can('data.manage'), async (req: Request, res: Response) => {
     if (!storageInfo().enabled) {
       res.status(400).json({ error: 'RustFS belum dikonfigurasi.' });
       return;
@@ -164,7 +191,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/admin/backups/download', auth.requireAdmin, async (req: Request, res: Response) => {
+  app.get('/api/admin/backups/download', can('data.manage'), async (req: Request, res: Response) => {
     const key = String(req.query.key || '');
     if (!/^backups\/[A-Za-z0-9._-]+\.json\.gz$/.test(key)) {
       res.status(400).json({ error: 'Nama cadangan tidak valid.' });
@@ -185,7 +212,7 @@ async function startServer() {
   // Impor CSV (body text/csv). ?kind=analysis|baseline|daily&mode=replace|append. File asli diarsipkan ke RustFS.
   app.post(
     '/api/admin/import',
-    auth.requireAdmin,
+    can('data.manage'),
     express.text({ type: ['text/csv', 'text/plain'], limit: '20mb' }),
     async (req: Request, res: Response) => {
       const kind = String(req.query.kind || '') as ImportKind;
@@ -199,12 +226,88 @@ async function startServer() {
         return;
       }
       try {
-        res.json(await dataService.importCsv(kind, mode, req.body, req.user!.username));
+        const report = await dataService.importCsv(kind, mode, req.body, req.user!.username);
+      dataChanged();
+      res.json(report);
       } catch (e: any) {
         fail500(res, 'Gagal mengimpor CSV', e);
       }
     }
   );
+
+  // 7. Notifikasi di aplikasi
+  app.use('/api/notifications', can('notifications.view'), createNotificationRouter({ journal: journalStore, reads: readsStore }));
+
+  // 8. Pengguna & hak akses
+  const userRow = (u: User) => ({
+    id: u.id,
+    username: u.username,
+    name: u.name,
+    role: u.role,
+    active: u.active,
+    created_at: u.created_at || null,
+    last_login_at: u.last_login_at || null
+  });
+  const sendOp = (res: Response, r: { ok: true; value: unknown } | { ok: false; status: number; error: string }, map?: (v: any) => unknown, status = 200) => {
+    if (!r.ok) {
+      res.status(r.status).json({ error: r.error });
+      return;
+    }
+    res.status(status).json(map ? map(r.value) : r.value);
+  };
+
+  app.get('/api/users', can('users.manage'), (_req: Request, res: Response) => {
+    const list = [...users.all()].sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
+    res.json({ users: list.map(userRow), roles: ROLES });
+  });
+  app.post('/api/users', can('users.manage'), async (req: Request, res: Response) => {
+    try {
+      sendOp(res, await users.createUser(req.body || {}), userRow, 201);
+    } catch (e: any) {
+      fail500(res, 'Gagal membuat pengguna', e);
+    }
+  });
+  app.patch('/api/users/:id', can('users.manage'), async (req: Request, res: Response) => {
+    try {
+      sendOp(res, await users.updateUser(String(req.params.id), req.body || {}, req.user!.id), userRow);
+    } catch (e: any) {
+      fail500(res, 'Gagal mengubah pengguna', e);
+    }
+  });
+  app.post('/api/users/:id/reset-password', can('users.manage'), async (req: Request, res: Response) => {
+    try {
+      sendOp(res, await users.resetPassword(String(req.params.id), req.body?.password), () => ({ ok: true }));
+    } catch (e: any) {
+      fail500(res, 'Gagal mereset password', e);
+    }
+  });
+
+  app.get('/api/roles', can('users.manage'), (_req: Request, res: Response) => {
+    const doc = rolesStore.get();
+    res.json({ roles: doc.roles, permissions: PERMISSIONS, updated_at: doc.updated_at, updated_by: doc.updated_by });
+  });
+  app.put('/api/roles', can('users.manage'), async (req: Request, res: Response) => {
+    const adminOnly = new Set(PERMISSIONS.filter((p) => p.adminOnly).map((p) => p.key));
+    const clean = (v: unknown) =>
+      Array.isArray(v) ? Array.from(new Set(v.filter((p) => isPermission(p) && !adminOnly.has(p)))) : null;
+    const analis = clean(req.body?.roles?.analis);
+    const viewer = clean(req.body?.roles?.viewer);
+    if (!analis || !viewer) {
+      res.status(400).json({ error: 'Format hak akses tidak valid.' });
+      return;
+    }
+    try {
+      const saved = await rolesStore.update((d) => {
+        d.roles = { analis, viewer } as RolePermissions;
+        d.updated_at = new Date().toISOString();
+        d.updated_by = req.user!.username;
+        return d;
+      });
+      res.json({ roles: saved.roles, permissions: PERMISSIONS, updated_at: saved.updated_at, updated_by: saved.updated_by });
+    } catch (e: any) {
+      fail500(res, 'Gagal menyimpan hak akses', e);
+    }
+  });
 
   // API lain yang tidak dikenal → 404 JSON (jangan jatuh ke SPA)
   app.use('/api', (_req: Request, res: Response) => {

@@ -6,7 +6,7 @@
 import crypto from 'node:crypto';
 import express, { NextFunction, Request, Response, Router } from 'express';
 import { DocStore } from './store';
-import { ROLES, isRole, hashPassword, USERNAME_RE, MIN_PASSWORD, UserService, User } from './auth';
+import { ROLES, UserService, User } from './auth';
 import { DataService } from './qcData';
 import { analyzeDataset, ParameterAnalysis } from '../src/utils/sqcAnalysis';
 
@@ -32,6 +32,10 @@ export interface StoredNotification {
   message: string;
   created_at: string;
   read: boolean;
+  /** Parameter terkait (untuk membuka bagan dari notifikasi di aplikasi). */
+  department?: string;
+  sample?: string;
+  parameter?: string;
 }
 export interface HubJournalFile {
   seeded_source: string | null;
@@ -118,11 +122,13 @@ export function createHubConnector(deps: {
         const cur: EntityState = { wg: westgardState(a), overdue: a.frequency.status === 'OVERDUE' };
         next[a.key] = cur;
         if (seeding) continue;
+        const target = { department: a.department, sample: a.sample, parameter: a.parameter };
 
         if (cur.wg.status !== 'IN_CONTROL' && (!prev || prev.wg.status !== cur.wg.status || prev.wg.sig !== cur.wg.sig)) {
           const critical = cur.wg.status === 'OUT_OF_CONTROL';
           const v = latestViolation(a, critical ? 'REJECTION' : 'WARNING');
           push({
+            ...target,
             level: critical ? 'critical' : 'warning',
             kind: critical ? 'westgard_reject' : 'westgard_warning',
             title: `${critical ? 'Westgard REJECT' : 'Westgard WARNING'}: ${a.parameter}`,
@@ -134,6 +140,7 @@ export function createHubConnector(deps: {
         if (cur.overdue && (!prev || !prev.overdue)) {
           const f = a.frequency;
           push({
+            ...target,
             level: 'warning',
             kind: 'qc_overdue',
             title: `Uji QC terlambat (OVERDUE): ${a.parameter}`,
@@ -153,14 +160,22 @@ export function createHubConnector(deps: {
     });
   }
 
+  let rescan = false;
   function scan(): Promise<void> {
-    if (!scanning) {
-      scanning = doScan()
-        .catch((e) => console.error('[hub-api] scan gagal:', e?.message || e))
-        .finally(() => {
-          scanning = null;
-        });
+    if (scanning) {
+      // Data berubah saat pemindaian berjalan: ulangi sekali lagi setelah selesai.
+      rescan = true;
+      return scanning;
     }
+    scanning = doScan()
+      .catch((e) => console.error('[hub-api] scan gagal:', e?.message || e))
+      .finally(() => {
+        scanning = null;
+        if (rescan) {
+          rescan = false;
+          void scan();
+        }
+      });
     return scanning;
   }
 
@@ -169,11 +184,11 @@ export function createHubConnector(deps: {
     if (!last || Date.now() - Date.parse(last) > MIN_SCAN_GAP_MS) await scan();
   }
 
+  /** Pemindaian notifikasi berjalan selalu (notifikasi di aplikasi); HUB_KEY hanya membuka endpoint Command Center. */
   function startScheduler(): void {
-    if (!KEY) return;
     setTimeout(() => void scan(), 15_000).unref();
     setInterval(() => void scan(), SCAN_INTERVAL_MS).unref();
-    console.log('[hub-api] Connector aktif; pemindaian notifikasi tiap 10 menit.');
+    console.log(`[hub-api] Pemindaian notifikasi tiap 10 menit${KEY ? '; connector Command Center aktif' : ''}.`);
   }
 
   // ---------- Keamanan ----------
@@ -245,7 +260,6 @@ export function createHubConnector(deps: {
     created_at: u.created_at || null,
     last_login_at: u.last_login_at || null
   });
-  const validName = (n: unknown) => !!String(n ?? '').trim() && String(n).length <= 120;
 
   const router: Router = express.Router();
   router.use((req, res, next) => void verify(req, res, next));
@@ -275,76 +289,26 @@ export function createHubConnector(deps: {
   router.post(
     '/v1/users',
     wrap(async (req, res) => {
-      const { username, name, role, password } = body(req);
-      const uname = String(username || '').trim().toLowerCase();
-      if (!USERNAME_RE.test(uname)) return fail(res, 400, 'Username 3–64 karakter: huruf kecil, angka, titik, minus, garis bawah.');
-      if (!validName(name)) return fail(res, 400, 'Nama wajib diisi (maks. 120 karakter).');
-      if (!isRole(role)) return fail(res, 400, 'Peran tidak valid.');
-      if (String(password || '').length < MIN_PASSWORD) return fail(res, 400, `Password minimal ${MIN_PASSWORD} karakter.`);
-      const hash = await hashPassword(String(password));
-      const created = await users.store.update((d) => {
-        if (d.users.some((u) => u.username.toLowerCase() === uname)) return null;
-        const u: User = {
-          id: crypto.randomUUID(),
-          username: uname,
-          name: String(name).trim(),
-          password_hash: hash,
-          role,
-          active: true,
-          session_version: 1,
-          created_at: new Date().toISOString(),
-          last_login_at: null
-        };
-        d.users.push(u);
-        return u;
-      });
-      if (!created) return fail(res, 409, 'Username sudah dipakai.');
-      res.status(201).json(publicUser(created));
+      const r = await users.createUser(body(req));
+      if (!r.ok) return fail(res, r.status, r.error);
+      res.status(201).json(publicUser(r.value));
     })
   );
 
   router.patch(
     '/v1/users/:id',
     wrap(async (req, res) => {
-      const { name, role, active } = body(req);
-      if (role !== undefined && !isRole(role)) return fail(res, 400, 'Peran tidak valid.');
-      if (name !== undefined && !validName(name)) return fail(res, 400, 'Nama wajib diisi (maks. 120 karakter).');
-      const out = await users.store.update((d) => {
-        const u = d.users.find((x) => x.id === req.params.id);
-        if (!u) return { status: 404 as const };
-        const nextRole = role === undefined ? u.role : role;
-        const nextActive = active === undefined ? u.active : !!active;
-        const activeAdmins = d.users.filter((x) => x.role === 'admin' && x.active).length;
-        if (u.role === 'admin' && u.active && (nextRole !== 'admin' || !nextActive) && activeAdmins <= 1) {
-          return { status: 400 as const };
-        }
-        const changedAccess = nextRole !== u.role || nextActive !== u.active;
-        if (name !== undefined) u.name = String(name).trim();
-        u.role = nextRole;
-        u.active = nextActive;
-        if (changedAccess) u.session_version += 1; // sesi lama langsung mati
-        return { status: 200 as const, user: { ...u } };
-      });
-      if (out.status === 404) return fail(res, 404, 'Pengguna tidak ditemukan.');
-      if (out.status === 400) return fail(res, 400, 'Harus ada minimal satu Administrator QC aktif.');
-      res.json(publicUser(out.user!));
+      const r = await users.updateUser(String(req.params.id), body(req));
+      if (!r.ok) return fail(res, r.status, r.error);
+      res.json(publicUser(r.value));
     })
   );
 
   router.post(
     '/v1/users/:id/reset-password',
     wrap(async (req, res) => {
-      const password = String(body(req).password || '');
-      if (password.length < MIN_PASSWORD) return fail(res, 400, `Password minimal ${MIN_PASSWORD} karakter.`);
-      const hash = await hashPassword(password);
-      const ok = await users.store.update((d) => {
-        const u = d.users.find((x) => x.id === req.params.id);
-        if (!u) return false;
-        u.password_hash = hash;
-        u.session_version += 1;
-        return true;
-      });
-      if (!ok) return fail(res, 404, 'Pengguna tidak ditemukan.');
+      const r = await users.resetPassword(String(req.params.id), body(req).password);
+      if (!r.ok) return fail(res, r.status, r.error);
       res.json({ ok: true });
     })
   );
