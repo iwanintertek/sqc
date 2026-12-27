@@ -52,7 +52,9 @@ Sistem Pemantauan Peta Kendali Kualitas Mutu Laboratorium (*Statistical Quality 
 7. **Navigasi, Hak Akses & Notifikasi**:
    - Panel navigasi di kiri (bisa diciutkan; menjadi laci di layar kecil). Menu hanya tampil sesuai hak akses.
    - **Pengguna & Hak Akses** (admin): tambah/ubah/nonaktifkan pengguna, reset password, dan matriks hak akses per peran (`analis`, `viewer`). Administrator QC selalu punya semua hak; "Pengguna & Hak Akses" hanya untuk admin. Hak akses ditegakkan di server.
-   - **Notifikasi**: pelanggaran Westgard (reject/warning) dan uji terlambat dipindai setiap ada data baru dan tiap 10 menit; lonceng di bilah atas + halaman Notifikasi, status dibaca per pengguna, klik untuk membuka bagan parameter.
+   - **Notifikasi**: pelanggaran Westgard (reject/warning) dan uji terlambat dipindai setiap ada data baru dan tiap 10 menit; lonceng di bilah atas + halaman Notifikasi, status dibaca per pengguna.
+   - **Pengingat jadwal**: 3 hari dan 1 hari sebelum jatuh tempo, sekali per tahap untuk setiap jadwal. Berhenti sendiri bila hasil uji sudah diinput.
+   - Klik notifikasi: jadwal/terlambat membuka Input QC untuk pengujian itu (atau bagan bila tidak berhak input); Westgard membuka bagan.
    - **Sinkron otomatis**: browser mengecek versi data tiap 30 detik dan saat jendela aktif kembali; tidak ada tombol sinkron manual.
    - **Ganti Password** sendiri dari panel navigasi.
    - Tema warna: navy `#282F44`, emas `#E6AF2E`, emas muda `#F5D061`, abu terang `#ECECEC` (didefinisikan di `src/index.css` sebagai palet `navy`, `gold`, `cloud`).
@@ -127,6 +129,7 @@ Saat start pertama dengan database kosong, file lama `DATA_DIR/users.json` dan `
 | `DATA_DIR` | Tidak | Folder data lama (hanya dibaca untuk migrasi satu kali pengguna/jurnal). |
 | `HUB_KEY` | Tidak | Mengaktifkan connector Command Center di `/hub-api/v1`. Pemindaian notifikasi tetap berjalan tanpa ini. |
 | `PUBLIC_URL` | Tidak | URL publik untuk tautan notifikasi (default `https://petro-sqc.vectorsync.web.id`). |
+| `APP_TIMEZONE` | Tidak | Zona waktu lab untuk pergantian hari pengingat (default `Asia/Jakarta`). |
 | `TRUST_PROXY` | Tidak | Nilai `trust proxy` Express (default `loopback, linklocal, uniquelocal`). |
 
 ### Infrastruktur Dokploy (project `sqc`)

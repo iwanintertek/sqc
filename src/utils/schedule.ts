@@ -29,6 +29,23 @@ export interface ScheduleEntry {
   lastTestDate: string | null;
 }
 
+/** Jatuh tempo uji berikutnya; null bila belum pernah diuji sama sekali. */
+export function nextDueDate(f: Pick<FrequencyReminderItem, 'lastTestDate' | 'baselineDate' | 'intervalDays'>): string | null {
+  const reference = f.lastTestDate || f.baselineDate;
+  return reference ? addDays(reference, f.intervalDays) : null;
+}
+
+/**
+ * Tahap pengingat: 3 = H-3 (3 atau 2 hari lagi), 1 = H-1 (besok atau hari ini), null = belum waktunya / sudah lewat.
+ * Memakai rentang, bukan hari persis, supaya pengingat tetap terkirim bila server sempat mati pada harinya.
+ */
+export function reminderStage(due: string | null, today: string): 3 | 1 | null {
+  if (!due) return null;
+  const left = diffDays(today, due);
+  if (left < 0 || left > 3) return null;
+  return left > 1 ? 3 : 1;
+}
+
 const ORDER: Record<ScheduleStatus, number> = { OVERDUE: 0, PLANNED: 1, DONE: 2 };
 
 /** month: 0–11 */
@@ -67,8 +84,7 @@ export function buildSchedule(
 
     new Set((pointsByParam.get(key) || []).map((p) => p.date)).forEach((d) => push(d, 'DONE', null));
 
-    const reference = it.lastTestDate || it.baselineDate;
-    const due = reference ? addDays(reference, it.intervalDays) : null;
+    const due = nextDueDate(it);
     let next: string;
     if (!due || due < today) {
       push(today, 'OVERDUE', due);

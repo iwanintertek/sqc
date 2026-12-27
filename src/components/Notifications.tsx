@@ -55,6 +55,9 @@ export function timeAgo(iso: string): string {
   return new Date(iso).toLocaleDateString('id-ID', { dateStyle: 'medium' });
 }
 
+/** Notifikasi jadwal (akan jatuh tempo / terlambat) ditindaklanjuti dengan menginput hasil uji. */
+export const isScheduleNotification = (n: AppNotification) => n.kind === 'qc_due_soon' || n.kind === 'qc_overdue';
+
 const LEVEL_STYLE = {
   critical: { icon: AlertOctagon, color: 'text-rose-400', bg: 'bg-rose-500/15 border-rose-500/30' },
   warning: { icon: AlertTriangle, color: 'text-gold-300', bg: 'bg-gold-500/15 border-gold-500/30' },
@@ -85,7 +88,15 @@ export const NotificationRow: React.FC<{
           {!n.read && <span className="mt-1 shrink-0 w-2 h-2 rounded-full bg-gold-400" aria-label="Belum dibaca" />}
         </span>
         <span className={`block text-[11px] text-navy-300 mt-0.5 ${compact ? 'line-clamp-2' : ''}`}>{n.message}</span>
-        <span className="block text-[10px] text-navy-400 mt-1">{timeAgo(n.created_at)}</span>
+        <span className="flex items-center gap-2 text-[10px] text-navy-400 mt-1">
+          {timeAgo(n.created_at)}
+          {n.parameter && (
+            <span className="ml-auto flex items-center gap-1 font-semibold text-gold-300">
+              {isScheduleNotification(n) ? 'Buka pengujian' : 'Buka bagan'}
+              <ArrowRight className="w-3 h-3" />
+            </span>
+          )}
+        </span>
       </span>
     </button>
   );

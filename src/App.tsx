@@ -22,7 +22,7 @@ import {
   getStatsForParam as sharedGetStatsForParam
 } from './utils/sqcAnalysis';
 import { NavigationPane, NAV_ITEMS, PageId, pageAllowed } from './components/NavigationPane';
-import { NotificationBell, AppNotification } from './components/Notifications';
+import { NotificationBell, AppNotification, isScheduleNotification } from './components/Notifications';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { SidebarFilter } from './components/SidebarFilter';
 import { AuthModal, Session } from './components/AuthModal';
@@ -408,6 +408,17 @@ export function App() {
 
   const handleOpenNotification = (n: AppNotification) => {
     if (n.department && n.sample && n.parameter) {
+      const known = allParameterCombinations.some(
+        (c) => c.department === n.department && c.sample === n.sample && c.parameter === n.parameter
+      );
+      if (!known) {
+        alert(`Parameter "${n.parameter}" pada notifikasi ini sudah tidak terdaftar.`);
+        return;
+      }
+      if (isScheduleNotification(n) && can('results.create')) {
+        handleNavigateToInput(n.department, n.sample, n.parameter);
+        return;
+      }
       handleSelectAndNavigateToChart(n.department, n.sample, n.parameter);
     }
   };

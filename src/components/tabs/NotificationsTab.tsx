@@ -16,13 +16,14 @@ interface NotificationsTabProps {
   onChanged: () => void;
 }
 
-type Filter = 'all' | 'unread' | 'critical' | 'warning';
+type Filter = 'all' | 'unread' | 'critical' | 'warning' | 'info';
 
 const FILTERS: { id: Filter; label: string }[] = [
   { id: 'all', label: 'Semua' },
   { id: 'unread', label: 'Belum dibaca' },
   { id: 'critical', label: 'Reject' },
-  { id: 'warning', label: 'Warning & Terlambat' }
+  { id: 'warning', label: 'Warning & Terlambat' },
+  { id: 'info', label: 'Pengingat Jadwal' }
 ];
 
 export const NotificationsTab: React.FC<NotificationsTabProps> = ({ unreadCount, onOpenNotification, onChanged }) => {
@@ -40,7 +41,7 @@ export const NotificationsTab: React.FC<NotificationsTabProps> = ({ unreadCount,
         await fetchNotifications({
           limit,
           unread: filter === 'unread',
-          level: filter === 'critical' || filter === 'warning' ? filter : undefined
+          level: filter === 'all' || filter === 'unread' ? undefined : filter
         })
       );
     } catch (e: any) {
@@ -78,7 +79,7 @@ export const NotificationsTab: React.FC<NotificationsTabProps> = ({ unreadCount,
           <div>
             <h2 className="font-display font-bold text-xl text-cloud">Notifikasi</h2>
             <p className="text-xs text-navy-300">
-              Pelanggaran Westgard dan uji QC terlambat, dipindai otomatis setiap ada data baru dan setiap 10 menit.
+              Pelanggaran Westgard, pengingat jadwal uji (H-3 dan H-1), dan uji terlambat, dipindai otomatis setiap ada data baru dan setiap 10 menit.
             </p>
           </div>
         </div>
@@ -139,7 +140,7 @@ export const NotificationsTab: React.FC<NotificationsTabProps> = ({ unreadCount,
           <div className="p-10 text-center">
             <Bell className="w-8 h-8 mx-auto text-navy-500" />
             <p className="mt-3 text-sm text-navy-200">Tidak ada notifikasi{filter === 'unread' ? ' yang belum dibaca' : ''}.</p>
-            <p className="text-xs text-navy-400 mt-1">Notifikasi muncul saat ada parameter melanggar aturan Westgard atau jadwal uji terlewat.</p>
+            <p className="text-xs text-navy-400 mt-1">Notifikasi muncul saat ada parameter melanggar aturan Westgard, jadwal uji mendekat, atau jadwal terlewat.</p>
           </div>
         ) : (
           <div className="divide-y divide-cloud/5">

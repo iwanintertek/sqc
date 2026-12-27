@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { PlusCircle, Send, CheckCircle2, AlertCircle, Info, Sparkles, Layers, TestTube2, Sliders, Calendar, User, FileText } from 'lucide-react';
 import { QCDataPoint, QCStats } from '../../types/sqc';
 import { localToday } from '../../utils/parse';
@@ -38,6 +38,12 @@ export const DataInputTab: React.FC<DataInputTabProps> = ({
     type: 'success' | 'error' | null;
     message: string;
   }>({ type: null, message: '' });
+
+  // Parameter berganti (scan, filter, notifikasi): nilai yang sempat diketik milik parameter sebelumnya.
+  useEffect(() => {
+    setValueStr('');
+    setSubmitStatus({ type: null, message: '' });
+  }, [department, sample, parameter]);
 
   // Preview Z-score calculation
   const numVal = parseFloat(valueStr.replace(/,/g, '.'));
@@ -97,7 +103,6 @@ export const DataInputTab: React.FC<DataInputTabProps> = ({
   const handleScan = (text: string): string | null => {
     const problem = onScan(text);
     if (!problem) {
-      // Nilai yang sempat diketik milik parameter sebelumnya; kosongkan lalu siap mengetik hasil.
       setValueStr('');
       setSubmitStatus({ type: null, message: '' });
       valueInput.current?.focus();

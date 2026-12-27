@@ -30,7 +30,7 @@ export interface PermissionDef {
 export const PERMISSIONS: PermissionDef[] = [
   { key: 'charts.view', label: 'Bagan & Statistik', description: 'Melihat grafik Levey-Jennings dan statistik parameter.' },
   { key: 'audit.view', label: 'Audit Data Mentah', description: 'Melihat tabel riwayat seluruh hasil QC.' },
-  { key: 'notifications.view', label: 'Notifikasi', description: 'Menerima notifikasi pelanggaran Westgard dan uji terlambat.' },
+  { key: 'notifications.view', label: 'Notifikasi', description: 'Menerima notifikasi pelanggaran Westgard, pengingat jadwal, dan uji terlambat.' },
   { key: 'results.create', label: 'Input Hasil QC', description: 'Menyimpan hasil QC baru ke database.' },
   { key: 'results.delete', label: 'Hapus Hasil QC', description: 'Menghapus hasil QC yang salah dari Log Audit.' },
   { key: 'reports.export', label: 'Unduh Laporan', description: 'Membuat Formulir PDF, mengunduh CSV, dan mengunduh kalender uji (PDF/Excel).' },

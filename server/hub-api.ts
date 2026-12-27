@@ -9,6 +9,8 @@ import { DocStore } from './store';
 import { ROLES, UserService, User } from './auth';
 import { DataService } from './qcData';
 import { analyzeDataset, ParameterAnalysis } from '../src/utils/sqcAnalysis';
+import { longDate, nextDueDate, reminderStage } from '../src/utils/schedule';
+import { diffDays } from '../src/utils/parse';
 
 const APP = 'sqc';
 const NAME = 'SQC Control Chart';
@@ -17,11 +19,16 @@ const MAX_BODY = 1024 * 1024;
 const SCAN_INTERVAL_MS = 10 * 60 * 1000;
 const MIN_SCAN_GAP_MS = 5 * 60 * 1000;
 const MAX_STORED_NOTIFICATIONS = 5000;
+/** Zona waktu lab: menentukan pergantian hari untuk pengingat (server berjalan dalam UTC). */
+const TIMEZONE = process.env.APP_TIMEZONE || 'Asia/Jakarta';
+const labToday = () => new Date().toLocaleDateString('en-CA', { timeZone: TIMEZONE });
 
 // ---------- Jurnal status (notifikasi turunan) ----------
 interface EntityState {
   wg: { status: 'IN_CONTROL' | 'WARNING' | 'OUT_OF_CONTROL'; sig: string | null };
   overdue: boolean;
+  /** Pengingat terakhir untuk jadwal ini: "<jatuh tempo>|<tahap>". */
+  remind?: string | null;
 }
 export interface StoredNotification {
   seq: number;
@@ -108,6 +115,7 @@ export function createHubConnector(deps: {
       return;
     }
     const analyses = analyzeDataset(loaded.dataset);
+    const today = labToday();
     await journal.update((d) => {
       const now = new Date().toISOString();
       // Seed senyap: saat pertama kali / sumber data berganti, status saat ini dicatat TANPA notifikasi.
@@ -119,7 +127,13 @@ export function createHubConnector(deps: {
       const next: Record<string, EntityState> = {};
       for (const a of analyses) {
         const prev = d.states[a.key];
-        const cur: EntityState = { wg: westgardState(a), overdue: a.frequency.status === 'OVERDUE' };
+        const due = nextDueDate(a.frequency);
+        const stage = reminderStage(due, today);
+        const cur: EntityState = {
+          wg: westgardState(a),
+          overdue: a.frequency.status === 'OVERDUE',
+          remind: stage ? `${due}|${stage}` : null
+        };
         next[a.key] = cur;
         if (seeding) continue;
         const target = { department: a.department, sample: a.sample, parameter: a.parameter };
@@ -135,6 +149,17 @@ export function createHubConnector(deps: {
             message: v
               ? `${label(a)} — aturan ${v.rule} pada ${v.date} (Run #${v.runNumber}, Z = ${v.zScore}). ${v.recommendation}`
               : `${label(a)} berstatus ${critical ? 'OUT OF CONTROL' : 'WARNING'} pada 3 titik terakhir.`
+          });
+        }
+        if (due && cur.remind && prev?.remind !== cur.remind) {
+          const left = diffDays(today, due);
+          const when = left === 0 ? 'hari ini' : left === 1 ? 'besok' : `${left} hari lagi`;
+          push({
+            ...target,
+            level: 'info',
+            kind: 'qc_due_soon',
+            title: `Jadwal uji QC ${when}: ${a.parameter}`,
+            message: `${label(a)} — jatuh tempo ${longDate(due)} (frekuensi ${a.frequency.frequency}).`
           });
         }
         if (cur.overdue && (!prev || !prev.overdue)) {
