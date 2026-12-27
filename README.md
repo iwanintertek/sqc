@@ -70,7 +70,12 @@ Sistem Pemantauan Peta Kendali Kualitas Mutu Laboratorium (*Statistical Quality 
    - Parameter baru tanpa hasil harian dihitung dari tanggal penetapan batas awalnya (berlaku juga untuk status OVERDUE dan notifikasi).
    - Unduh PDF dan Excel sesuai bulan dan filter yang tampil (hak akses `reports.export`).
 
-10. **Keamanan**:
+10. **Tampilan HP** (`src/components/mobile/`):
+   - Aktif otomatis di layar kecil. Navigasi bawah: Beranda, Kalender, Scan, Notifikasi, Menu.
+   - Alur utama: scan QR/barcode → layar pengujian (grafik Levey-Jennings, batas, hasil terakhir) → **Input Hasil QC** → simpan → scan berikutnya.
+   - Tombol **Website** membuka format website penuh; tombol **Mode HP** di bilah atas mengembalikannya. Pilihan diingat per perangkat.
+
+11. **Keamanan**:
    - Login diverifikasi di server (`/api/auth/login`), password di-hash scrypt, sesi berupa cookie httpOnly bertanda tangan HMAC (berlaku 12 jam). Tidak ada kredensial bawaan.
    - Mengubah peran, menonaktifkan, atau mereset password langsung mengakhiri sesi pengguna tersebut. Admin tidak dapat menonaktifkan/menurunkan dirinya sendiri, dan minimal satu Administrator QC aktif harus ada.
    - Pembatasan percobaan login gagal (per IP & per akun, 15 menit).

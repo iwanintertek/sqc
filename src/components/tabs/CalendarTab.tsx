@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, FileSpreadsheet, FileText, PlusCircle } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, FileSpreadsheet, FileText, LineChart, PlusCircle } from 'lucide-react';
 import { FrequencyReminderItem, ItemCode, QCDataPoint } from '../../types/sqc';
 import { localToday } from '../../utils/parse';
 import { buildSchedule, longDate, monthLabel, monthRange, monthWeeks, SCHEDULE_LABELS, ScheduleEntry, ScheduleStatus, WEEKDAYS } from '../../utils/schedule';
@@ -12,6 +12,8 @@ interface CalendarTabProps {
   departments: string[];
   canExport: boolean;
   onNavigateToInput?: (department: string, sample: string, parameter: string) => void;
+  /** Tampilan HP: buka layar pengujian (grafik + tombol input). */
+  onOpenTest?: (department: string, sample: string, parameter: string) => void;
 }
 
 const STATUSES: ScheduleStatus[] = ['OVERDUE', 'PLANNED', 'DONE'];
@@ -23,7 +25,7 @@ const STYLE: Record<ScheduleStatus, { dot: string; chip: string }> = {
 const MAX_CHIPS = 3;
 const btn = 'whitespace-nowrap flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-cloud/5 hover:bg-cloud/10 text-cloud border border-cloud/10 disabled:opacity-40';
 
-export const CalendarTab: React.FC<CalendarTabProps> = ({ frequencyItems, dailyPointsByParam, itemCodes, departments, canExport, onNavigateToInput }) => {
+export const CalendarTab: React.FC<CalendarTabProps> = ({ frequencyItems, dailyPointsByParam, itemCodes, departments, canExport, onNavigateToInput, onOpenTest }) => {
   const today = localToday();
   const [view, setView] = useState(() => ({ year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) - 1 }));
   const [selected, setSelected] = useState(today);
@@ -77,6 +79,13 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({ frequencyItems, dailyP
     } finally {
       setExporting(false);
     }
+  };
+
+  const dayList = useRef<HTMLElement>(null);
+  const selectDay = (date: string) => {
+    setSelected(date);
+    // Di HP daftar harian ada di bawah kalender; gulir supaya terlihat.
+    if (window.innerWidth < 640) dayList.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const dayEntries = byDay.get(selected) || [];
@@ -133,7 +142,7 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({ frequencyItems, dailyP
                 <button
                   key={date}
                   type="button"
-                  onClick={() => setSelected(date)}
+                  onClick={() => selectDay(date)}
                   aria-label={`${longDate(date)}, ${list.length} pengujian`}
                   aria-pressed={selected === date}
                   className={`min-h-16 sm:min-h-28 p-1 sm:p-1.5 rounded-lg border text-left flex flex-col gap-0.5 min-w-0 transition-colors
@@ -161,7 +170,7 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({ frequencyItems, dailyP
           </div>
         </div>
 
-        <aside className="glass-card rounded-2xl p-4 border border-cloud/10 shadow-xl w-full xl:w-80 shrink-0">
+        <aside ref={dayList} className="scroll-mt-20 glass-card rounded-2xl p-4 border border-cloud/10 shadow-xl w-full xl:w-80 shrink-0">
           <h3 className="font-display font-semibold text-sm text-cloud">{longDate(selected)}</h3>
           <p className="text-xs text-navy-400 mb-3">{dayEntries.length ? `${dayEntries.length} pengujian` : 'Tidak ada pengujian.'}</p>
           <ul className="space-y-2 max-h-[34rem] overflow-y-auto">
@@ -174,6 +183,11 @@ export const CalendarTab: React.FC<CalendarTabProps> = ({ frequencyItems, dailyP
                 <p className="text-navy-300">{e.department} · {e.sample}</p>
                 <p className="text-navy-400"><span className="font-mono">{e.code}</span> · {e.frequency}</p>
                 {e.status === 'OVERDUE' && <p className="text-rose-300">{e.dueDate ? `Jatuh tempo ${e.dueDate}` : 'Belum pernah diuji'}</p>}
+                {onOpenTest && (
+                  <button type="button" onClick={() => onOpenTest(e.department, e.sample, e.parameter)} className="w-full h-11 mt-1 flex items-center justify-center gap-1.5 rounded-lg text-sm font-semibold text-gold-300 bg-gold-500/10">
+                    <LineChart className="w-4 h-4" /> Buka pengujian
+                  </button>
+                )}
                 {e.status !== 'DONE' && onNavigateToInput && (
                   <button type="button" onClick={() => onNavigateToInput(e.department, e.sample, e.parameter)} className="flex items-center gap-1 pt-1 font-semibold text-gold-300 hover:underline">
                     <PlusCircle className="w-3.5 h-3.5" /> Input hasil

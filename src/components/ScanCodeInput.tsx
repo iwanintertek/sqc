@@ -78,7 +78,7 @@ export const ScanCodeInput: React.FC<ScanCodeInputProps> = ({ onScan }) => {
   );
 };
 
-const CameraScanner: React.FC<{ onRead: (text: string) => void; onClose: () => void }> = ({ onRead, onClose }) => {
+export const CameraScanner: React.FC<{ onRead: (text: string) => void; onClose?: () => void; tall?: boolean }> = ({ onRead, onClose, tall }) => {
   const video = useRef<HTMLVideoElement>(null);
   const read = useRef(onRead);
   read.current = onRead;
@@ -121,13 +121,18 @@ const CameraScanner: React.FC<{ onRead: (text: string) => void; onClose: () => v
 
   return (
     <div className="relative rounded-xl overflow-hidden bg-black border border-cloud/10">
-      <button type="button" onClick={onClose} aria-label="Tutup kamera" className="absolute top-2 right-2 z-10 p-1.5 rounded-lg bg-navy-950/80 text-cloud">
-        <X className="w-4 h-4" />
-      </button>
+      {onClose && (
+        <button type="button" onClick={onClose} aria-label="Tutup kamera" className="absolute top-2 right-2 z-10 p-1.5 rounded-lg bg-navy-950/80 text-cloud">
+          <X className="w-4 h-4" />
+        </button>
+      )}
       {error ? (
         <p className="p-6 pr-12 text-xs text-rose-300">{error}</p>
       ) : (
-        <video ref={video} className="w-full max-h-72 object-cover" muted playsInline />
+        <>
+          <video ref={video} className={`w-full object-cover ${tall ? 'h-[45dvh]' : 'max-h-72'}`} muted playsInline />
+          {tall && <span aria-hidden="true" className="absolute inset-0 m-auto w-52 h-52 rounded-2xl border-4 border-gold-400" />}
+        </>
       )}
     </div>
   );

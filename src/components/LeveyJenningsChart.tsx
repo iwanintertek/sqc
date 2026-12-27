@@ -17,14 +17,19 @@ interface LeveyJenningsChartProps {
   stats: QCStats;
   pointViolations: Map<number, WestgardRuleViolation[]>;
   parameter: string;
+  /** Layar HP: label batas singkat dan ruang tepi kecil. */
+  compact?: boolean;
 }
 
 export const LeveyJenningsChart: React.FC<LeveyJenningsChartProps> = ({
   dataPoints,
   stats,
   pointViolations,
-  parameter
+  parameter,
+  compact = false
 }) => {
+  const refLabel = (name: string, value: number) => (compact ? name : `${name} (${value.toFixed(2)})`);
+
   // Format data for Recharts
   const chartData = dataPoints.map((pt, idx) => {
     const violations = pointViolations.get(idx) || [];
@@ -174,9 +179,9 @@ export const LeveyJenningsChart: React.FC<LeveyJenningsChartProps> = ({
   };
 
   return (
-    <div className="w-full h-80 sm:h-96">
+    <div className={`w-full ${compact ? 'h-64' : 'h-80 sm:h-96'}`}>
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={chartData} margin={{ top: 20, right: 30, left: 10, bottom: 20 }}>
+        <LineChart data={chartData} margin={compact ? { top: 10, right: 40, left: 0, bottom: 16 } : { top: 20, right: 30, left: 10, bottom: 20 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="rgba(236,236,236,0.06)" />
 
           <XAxis
@@ -188,6 +193,7 @@ export const LeveyJenningsChart: React.FC<LeveyJenningsChartProps> = ({
           />
 
           <YAxis
+            width={compact ? 52 : 60}
             domain={[yDomainMin, yDomainMax]}
             stroke="#a3a9c0"
             tick={{ fill: '#a3a9c0', fontSize: 11, fontFamily: 'JetBrains Mono' }}
@@ -204,7 +210,7 @@ export const LeveyJenningsChart: React.FC<LeveyJenningsChartProps> = ({
             stroke="#ef4444"
             strokeDasharray="4 4"
             strokeWidth={1.5}
-            label={{ value: `+3SD (${stats.ucl.toFixed(2)})`, fill: '#ef4444', position: 'right', fontSize: 10 }}
+            label={{ value: refLabel('+3SD', stats.ucl), fill: '#ef4444', position: 'right', fontSize: 10 }}
           />
 
           {/* +2SD (UWL) */}
@@ -213,7 +219,7 @@ export const LeveyJenningsChart: React.FC<LeveyJenningsChartProps> = ({
             stroke="#f97316"
             strokeDasharray="4 4"
             strokeWidth={1.2}
-            label={{ value: `+2SD (${stats.uwl.toFixed(2)})`, fill: '#f97316', position: 'right', fontSize: 10 }}
+            label={{ value: refLabel('+2SD', stats.uwl), fill: '#f97316', position: 'right', fontSize: 10 }}
           />
 
           {/* +1SD */}
@@ -222,7 +228,7 @@ export const LeveyJenningsChart: React.FC<LeveyJenningsChartProps> = ({
             stroke="#8189a6"
             strokeDasharray="2 3"
             strokeWidth={1}
-            label={{ value: `+1SD (${stats.ucl1sd.toFixed(2)})`, fill: '#8189a6', position: 'right', fontSize: 9 }}
+            label={{ value: refLabel('+1SD', stats.ucl1sd), fill: '#8189a6', position: 'right', fontSize: 9 }}
           />
 
           {/* Mean (Center Line) */}
@@ -230,7 +236,7 @@ export const LeveyJenningsChart: React.FC<LeveyJenningsChartProps> = ({
             y={stats.cl}
             stroke="#10b981"
             strokeWidth={2}
-            label={{ value: `Mean (${stats.cl.toFixed(2)})`, fill: '#10b981', position: 'right', fontSize: 11, fontWeight: 'bold' }}
+            label={{ value: refLabel('Mean', stats.cl), fill: '#10b981', position: 'right', fontSize: 11, fontWeight: 'bold' }}
           />
 
           {/* -1SD */}
@@ -239,7 +245,7 @@ export const LeveyJenningsChart: React.FC<LeveyJenningsChartProps> = ({
             stroke="#8189a6"
             strokeDasharray="2 3"
             strokeWidth={1}
-            label={{ value: `-1SD (${stats.lcl1sd.toFixed(2)})`, fill: '#8189a6', position: 'right', fontSize: 9 }}
+            label={{ value: refLabel('-1SD', stats.lcl1sd), fill: '#8189a6', position: 'right', fontSize: 9 }}
           />
 
           {/* -2SD (LWL) */}
@@ -248,7 +254,7 @@ export const LeveyJenningsChart: React.FC<LeveyJenningsChartProps> = ({
             stroke="#f97316"
             strokeDasharray="4 4"
             strokeWidth={1.2}
-            label={{ value: `-2SD (${stats.lwl.toFixed(2)})`, fill: '#f97316', position: 'right', fontSize: 10 }}
+            label={{ value: refLabel('-2SD', stats.lwl), fill: '#f97316', position: 'right', fontSize: 10 }}
           />
 
           {/* -3SD (LCL) */}
@@ -257,7 +263,7 @@ export const LeveyJenningsChart: React.FC<LeveyJenningsChartProps> = ({
             stroke="#ef4444"
             strokeDasharray="4 4"
             strokeWidth={1.5}
-            label={{ value: `-3SD (${stats.lcl.toFixed(2)})`, fill: '#ef4444', position: 'right', fontSize: 10 }}
+            label={{ value: refLabel('-3SD', stats.lcl), fill: '#ef4444', position: 'right', fontSize: 10 }}
           />
 
           {/* Main Line with Custom Dots */}
@@ -266,6 +272,8 @@ export const LeveyJenningsChart: React.FC<LeveyJenningsChartProps> = ({
             dataKey="value"
             stroke="#F5D061"
             strokeWidth={2}
+            // Di HP grafik harus langsung terbaca setelah scan.
+            isAnimationActive={!compact}
             dot={renderCustomDot as any}
             activeDot={{ r: 6, fill: '#F5D061', stroke: '#ffffff', strokeWidth: 2 }}
           />

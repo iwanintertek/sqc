@@ -73,7 +73,7 @@ export const NotificationsTab: React.FC<NotificationsTabProps> = ({ unreadCount,
     <div className="max-w-4xl mx-auto space-y-5">
       <div className="glass-card rounded-2xl p-5 border border-cloud/10 shadow-xl flex flex-col sm:flex-row sm:items-center gap-4">
         <div className="flex items-center gap-3 flex-1">
-          <div className="w-10 h-10 rounded-xl bg-gold-500/15 border border-gold-500/30 flex items-center justify-center text-gold-300">
+          <div className="w-10 h-10 shrink-0 rounded-xl bg-gold-500/15 border border-gold-500/30 flex items-center justify-center text-gold-300">
             <Bell className="w-5 h-5" />
           </div>
           <div>

@@ -96,7 +96,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onLoginSuccess }) => {
                   placeholder="nama.pengguna"
                   autoComplete="username"
                   required
-                  className="w-full pl-10 pr-3.5 py-2.5 text-xs rounded-xl bg-navy-900/80 border border-cloud/10 text-cloud placeholder-navy-500 focus:outline-none focus:border-gold-500 focus:ring-1 focus:ring-gold-500"
+                  className="w-full pl-10 pr-3.5 py-2.5 text-base md:text-xs rounded-xl bg-navy-900/80 border border-cloud/10 text-cloud placeholder-navy-500 focus:outline-none focus:border-gold-500 focus:ring-1 focus:ring-gold-500"
                 />
               </div>
             </div>
@@ -116,7 +116,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onLoginSuccess }) => {
                   placeholder="••••••••"
                   autoComplete="current-password"
                   required
-                  className="w-full pl-10 pr-3.5 py-2.5 text-xs rounded-xl bg-navy-900/80 border border-cloud/10 text-cloud placeholder-navy-500 focus:outline-none focus:border-gold-500 focus:ring-1 focus:ring-gold-500"
+                  className="w-full pl-10 pr-3.5 py-2.5 text-base md:text-xs rounded-xl bg-navy-900/80 border border-cloud/10 text-cloud placeholder-navy-500 focus:outline-none focus:border-gold-500 focus:ring-1 focus:ring-gold-500"
                 />
               </div>
             </div>

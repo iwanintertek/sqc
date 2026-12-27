@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { Menu, FileText, AlertCircle } from 'lucide-react';
+import { Menu, FileText, AlertCircle, Smartphone } from 'lucide-react';
 import {
   QCDataPoint,
   BaselineLimit,
@@ -37,6 +37,7 @@ import { CalendarTab } from './components/tabs/CalendarTab';
 import { SampleRegistrationTab } from './components/tabs/SampleRegistrationTab';
 import { SignatoriesTab } from './components/tabs/SignatoriesTab';
 import { formatItemCode, parseItemCode } from './utils/parse';
+import { MobileApp } from './components/mobile/MobileApp';
 import { DataManagementTab } from './components/tabs/DataManagementTab';
 
 /** Selang sinkron otomatis (cek versi data, notifikasi, hak akses). */
@@ -44,7 +45,24 @@ const SYNC_INTERVAL_MS = 30_000;
 /** Halaman yang memakai filter Departemen/Sample/Parameter. */
 const FILTER_PAGES: PageId[] = ['dashboard', 'charts', 'input', 'audit'];
 
+/** Layar HP, termasuk saat diputar mendatar. */
+const PHONE_QUERY = '(max-width: 767px), (pointer: coarse) and (max-height: 500px)';
+
 export function App() {
+  const [isPhone, setIsPhone] = useState(() => window.matchMedia(PHONE_QUERY).matches);
+  const [preferWebsite, setPreferWebsite] = useState(() => localStorage.getItem('sqc_view') === 'web');
+  useEffect(() => {
+    const mq = window.matchMedia(PHONE_QUERY);
+    const onChange = () => setIsPhone(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  const chooseView = (view: 'web' | 'mobile') => {
+    localStorage.setItem('sqc_view', view);
+    setPreferWebsite(view === 'web');
+    window.scrollTo({ top: 0 });
+  };
+
   // ==========================================
   // 1. Sesi & navigasi
   // ==========================================
@@ -392,13 +410,19 @@ export function App() {
     navigate('input');
   };
 
-  /** Scan stiker: pilih parameter sesuai ID. Mengembalikan pesan galat, atau null bila ditemukan. */
-  const handleScanCode = (text: string): string | null => {
+  /** Cari pengujian dari isi stiker; mengembalikan pesan galat bila tidak ditemukan. */
+  const findCode = (text: string): ItemCode | string => {
     const id = parseItemCode(text);
     if (!id) return `"${text.trim().slice(0, 40)}" bukan ID stiker QC (contoh: SQC-00012).`;
     const code = formatItemCode(id);
     const item = itemCodes.find((c) => c.code === code);
-    if (!item) return `ID ${code} tidak terdaftar.`;
+    return item || `ID ${code} tidak terdaftar.`;
+  };
+
+  /** Scan stiker di halaman Input: pilih parameternya. */
+  const handleScanCode = (text: string): string | null => {
+    const item = findCode(text);
+    if (typeof item === 'string') return item;
     selectParameter(item.department, item.sample, item.parameter);
     return null;
   };
@@ -430,6 +454,45 @@ export function App() {
 
   if (!session || !currentUser) {
     return <AuthModal onLoginSuccess={(s) => setSession(s)} />;
+  }
+
+  if (isPhone && !preferWebsite) {
+    return (
+      <>
+        <MobileApp
+          user={currentUser}
+          permissions={permissions}
+          unreadCount={unreadCount}
+          loadError={loadError}
+          loaded={lastUpdated !== null}
+          itemCodes={itemCodes}
+          departments={departments}
+          frequencyItems={frequencyItems}
+          dailyPointsByParam={dailyPointsByParam}
+          active={{
+            department: selectedDepartment,
+            sample: selectedSample,
+            parameter: selectedParameter,
+            code: activeCode,
+            stats: activeStats,
+            points: activePoints,
+            pointViolations: activePointViolations,
+            systemStatus: activeSystemStatus,
+            frequency: frequencyItems.find(
+              (f) => f.department === selectedDepartment && f.sample === selectedSample && f.parameter === selectedParameter
+            )
+          }}
+          onSelect={selectParameter}
+          onFindCode={findCode}
+          onAddDataPoint={handleAddDataPoint}
+          onSync={syncNow}
+          onOpenWebsite={() => chooseView('web')}
+          onChangePassword={() => setIsPasswordOpen(true)}
+          onLogout={handleLogout}
+        />
+        {isPasswordOpen && <ChangePasswordModal onClose={() => setIsPasswordOpen(false)} />}
+      </>
+    );
   }
 
   const pageTitle = NAV_ITEMS.find((n) => n.id === activePage)?.label || '';
@@ -469,6 +532,16 @@ export function App() {
               <p className="hidden sm:block text-[11px] text-navy-400">Data diperbarui otomatis · terakhir {lastUpdated}</p>
             )}
           </div>
+          {isPhone && (
+            <button
+              type="button"
+              onClick={() => chooseView('mobile')}
+              className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold text-cloud bg-cloud/5 border border-cloud/10 whitespace-nowrap"
+            >
+              <Smartphone className="w-4 h-4" />
+              Mode HP
+            </button>
+          )}
           {can('notifications.view') && (
             <NotificationBell
               unreadCount={unreadCount}
