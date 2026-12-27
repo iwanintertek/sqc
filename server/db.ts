@@ -81,6 +81,17 @@ CREATE TABLE IF NOT EXISTS qc_codes (
   UNIQUE (department, sample, parameter)
 );
 
+-- Riwayat perubahan data registrasi (nama, frekuensi, batas awal): siapa, kapan, sebelum & sesudah
+CREATE TABLE IF NOT EXISTS qc_item_changes (
+  id          bigserial PRIMARY KEY,
+  code_id     integer NOT NULL,
+  changed_at  timestamptz NOT NULL DEFAULT now(),
+  changed_by  text NOT NULL,
+  before      jsonb NOT NULL,
+  after       jsonb NOT NULL
+);
+CREATE INDEX IF NOT EXISTS qc_item_changes_code_idx ON qc_item_changes (code_id, id);
+
 -- Referensi nama & tanda tangan untuk tabel pengesahan formulir PDF
 CREATE TABLE IF NOT EXISTS signatories (
   id          serial PRIMARY KEY,

@@ -60,9 +60,9 @@ export const BASELINE_MIN = 3;
 export const BASELINE_MAX = 10;
 
 /** Alasan data penetapan awal belum bisa dipakai, atau null bila sudah layak. */
-export function baselineProblem(values: number[]): string | null {
-  if (values.length < BASELINE_MIN || values.length > BASELINE_MAX) {
-    return `Data penetapan awal harus ${BASELINE_MIN}–${BASELINE_MAX} hasil pengujian.`;
+export function baselineProblem(values: number[], max = BASELINE_MAX): string | null {
+  if (values.length < BASELINE_MIN || values.length > max) {
+    return `Data penetapan awal harus ${BASELINE_MIN}–${max} hasil pengujian.`;
   }
   // Mean/SD disimpan 4 desimal dan nilai 0 dianggap "belum ada batas" oleh getStatsForParam.
   const { mean, sd } = calculateQCStats(values);

@@ -7,7 +7,7 @@ import { parseCSVToRows } from '../src/utils/csvParser';
 import { formatItemCode, parseItemCode, parseValue } from '../src/utils/parse';
 import { BASELINE_MAX, baselineProblem } from '../src/utils/statistics';
 import { paramKey, type SQCDataset } from '../src/utils/sqcAnalysis';
-import type { AnalysisItem, BaselineLimit, ItemCode, QCDataPoint } from '../src/types/sqc';
+import type { AnalysisItem, BaselineLimit, ItemCode, QCDataPoint, RegisteredItem } from '../src/types/sqc';
 
 const gzip = promisify(zlib.gzip);
 
@@ -244,6 +244,7 @@ function parseImport(kind: ImportKind, csv: string) {
 }
 
 // ---------- Layanan ----------
+type UpdateResult = { ok: true; before: ItemCode; after: ItemCode } | { ok: false; status: number; error: string };
 type RegisterResult = { ok: true; item: ItemCode } | { ok: false; status: number; error: string };
 
 export function createDataService() {
@@ -455,6 +456,131 @@ export function createDataService() {
     return result;
   }
 
+  /** Data lengkap satu ID untuk diedit; null bila ID tidak ada. */
+  async function getItem(rawCode: string, db: Pick<typeof pool, 'query'> = pool): Promise<RegisteredItem | null> {
+    const id = parseItemCode(rawCode);
+    const { rows } = await db.query('SELECT department, sample, parameter FROM qc_codes WHERE id = $1', [id]);
+    if (!rows[0]) return null;
+    const { department, sample, parameter } = rows[0];
+    const key = [department, sample, parameter];
+    const match = 'department=$1 AND sample=$2 AND parameter=$3';
+    const item = (await db.query(`SELECT frequency, units, test_method, equipment_id FROM analysis_items WHERE ${match}`, key)).rows[0];
+    const base = await db.query(`SELECT id, test_date, value FROM baseline_results WHERE ${match} ORDER BY test_date, id`, key);
+    const results = await db.query(`SELECT count(*)::int AS n FROM qc_results WHERE ${match}`, key);
+    const change = (await db.query('SELECT changed_at, changed_by FROM qc_item_changes WHERE code_id = $1 ORDER BY id DESC LIMIT 1', [id])).rows[0];
+    return {
+      code: formatItemCode(id!),
+      department,
+      sample,
+      parameter,
+      frequency: item?.frequency || 'Monthly',
+      units: item?.units || '',
+      testMethod: item?.test_method || '',
+      equipmentId: item?.equipment_id || '',
+      baseline: base.rows.map((r) => ({ id: Number(r.id), date: r.test_date, value: Number(r.value) })),
+      resultCount: results.rows[0].n,
+      lastChange: change ? { at: new Date(change.changed_at).toISOString(), by: change.changed_by } : null
+    };
+  }
+
+  /**
+   * Ubah data registrasi. ID stiker tetap; bila nama berubah, data awal & hasil QC ikut pindah.
+   * `baseline` opsional: tanpa itu batas kendali tidak disentuh.
+   */
+  async function updateItem(rawCode: string, input: any, user: { username: string; name: string }): Promise<UpdateResult> {
+    const fail = (status: number, error: string): UpdateResult => ({ ok: false, status, error });
+    let department = text(input?.department, 120);
+    let sample = text(input?.sample, 200);
+    const parameter = text(input?.parameter, 200);
+    const frequency = text(input?.frequency, 40);
+    if (!department || !sample || !parameter) return fail(400, 'Departemen, sampel, dan parameter wajib diisi.');
+    if (!frequency) return fail(400, 'Frekuensi pengujian wajib dipilih.');
+
+    let runs: { id: number | null; date: string; value: number }[] | null = null;
+    if (input?.baseline !== undefined) {
+      if (!Array.isArray(input.baseline) || input.baseline.length > 1000) return fail(400, 'Data penetapan awal tidak valid.');
+      runs = [];
+      for (const [i, r] of (input.baseline as any[]).entries()) {
+        const date = normalizeDate(r?.date);
+        const value = parseValue(r?.value);
+        if (!date) return fail(400, `Tanggal pengujian ke-${i + 1} tidak valid.`);
+        if (value === null) return fail(400, `Hasil pengujian ke-${i + 1} harus berupa angka.`);
+        runs.push({ id: Number.isInteger(r?.id) ? r.id : null, date, value });
+      }
+    }
+
+    const result = await withTransaction(async (c): Promise<UpdateResult> => {
+      await c.query(`SELECT pg_advisory_xact_lock(hashtext('sqc-register'))`);
+      const id = parseItemCode(rawCode);
+      const before = await getItem(rawCode, c as unknown as typeof pool);
+      if (!before || !id) return fail(404, 'ID QC tidak ditemukan.');
+
+      if (runs) {
+        const problem = baselineProblem(runs.map((r) => r.value), Math.max(BASELINE_MAX, before.baseline.length));
+        if (problem) return fail(400, problem);
+        const own = new Set(before.baseline.map((b) => b.id));
+        const ids = runs.filter((r) => r.id !== null).map((r) => r.id!);
+        if (ids.some((x) => !own.has(x)) || new Set(ids).size !== ids.length) {
+          return fail(409, 'Data penetapan awal sudah berubah di tempat lain. Tutup lalu buka lagi jendela edit.');
+        }
+      }
+
+      // Ikuti penulisan yang dipakai parameter lain agar tidak terbentuk departemen/sampel kembar.
+      const dep = await c.query('SELECT department AS v FROM qc_codes WHERE id <> $1 AND lower(department) = lower($2) ORDER BY (department = $2) DESC, id LIMIT 1', [id, department]);
+      department = dep.rows[0]?.v ?? department;
+      const sam = await c.query('SELECT sample AS v FROM qc_codes WHERE id <> $1 AND department = $2 AND lower(sample) = lower($3) ORDER BY (sample = $3) DESC, id LIMIT 1', [id, department, sample]);
+      sample = sam.rows[0]?.v ?? sample;
+      const oldKey = [before.department, before.sample, before.parameter];
+      const key = [department, sample, parameter];
+      const renamed = key.some((v, i) => v !== oldKey[i]);
+
+      if (renamed) {
+        const clash = await c.query('SELECT id FROM qc_codes WHERE id <> $1 AND department = $2 AND sample = $3 AND lower(parameter) = lower($4) LIMIT 1', [id, ...key]);
+        if (clash.rowCount) return fail(409, `Nama itu sudah dipakai oleh ${formatItemCode(clash.rows[0].id)}.`);
+        for (const table of ['qc_codes', 'analysis_items', 'baseline_results', 'qc_results']) {
+          await c.query(`UPDATE ${table} SET department=$1, sample=$2, parameter=$3 WHERE department=$4 AND sample=$5 AND parameter=$6`, [...key, ...oldKey]);
+        }
+      }
+
+      await c.query(
+        `INSERT INTO analysis_items (department, sample, parameter, frequency, units, test_method, equipment_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)
+         ON CONFLICT (department, sample, parameter) DO UPDATE SET
+           frequency=EXCLUDED.frequency, units=EXCLUDED.units, test_method=EXCLUDED.test_method, equipment_id=EXCLUDED.equipment_id`,
+        [...key, frequency, text(input?.units, 40), text(input?.testMethod, 200), text(input?.equipmentId, 200)]
+      );
+
+      if (runs) {
+        const old = new Map(before.baseline.map((b) => [b.id, b]));
+        const keep = new Set(runs.map((r) => r.id));
+        for (const b of before.baseline) if (!keep.has(b.id)) await c.query('DELETE FROM baseline_results WHERE id = $1', [b.id]);
+        for (const r of runs) {
+          const prev = r.id === null ? undefined : old.get(r.id);
+          if (!prev) {
+            await c.query(
+              `INSERT INTO baseline_results (department, sample, parameter, test_date, value, analyst, source, created_by) VALUES ($1,$2,$3,$4,$5,$6,'edit',$7)`,
+              [...key, r.date, r.value, text(user.name || user.username, 120), user.username]
+            );
+          } else if (prev.date !== r.date || prev.value !== r.value) {
+            await c.query('UPDATE baseline_results SET test_date = $2, value = $3 WHERE id = $1', [prev.id, r.date, r.value]);
+          }
+        }
+      }
+
+      const after = (await getItem(rawCode, c as unknown as typeof pool))!;
+      const snapshot = ({ lastChange: _l, resultCount: _r, ...rest }: RegisteredItem) => JSON.stringify(rest);
+      if (snapshot(before) !== snapshot(after)) {
+        await c.query('INSERT INTO qc_item_changes (code_id, changed_by, before, after) VALUES ($1,$2,$3,$4)', [
+          id, user.name || user.username, snapshot(before), snapshot(after)
+        ]);
+        after.lastChange = { at: new Date().toISOString(), by: user.name || user.username };
+      }
+      return { ok: true, before, after };
+    });
+    if (result.ok) invalidate();
+    return result;
+  }
+
   /** Batalkan registrasi yang salah. Ditolak bila sudah ada hasil QC harian. */
   async function deleteItem(rawCode: string): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
     const id = parseItemCode(rawCode);
@@ -483,7 +609,7 @@ export function createDataService() {
     return rows[0];
   }
 
-  return { getDataset, lastError: () => lastError, invalidate, version, addResult, deleteResult, registerItem, deleteItem, importCsv, counts };
+  return { getDataset, lastError: () => lastError, invalidate, version, addResult, deleteResult, registerItem, getItem, updateItem, deleteItem, importCsv, counts };
 }
 export type DataService = ReturnType<typeof createDataService>;
 
@@ -493,13 +619,14 @@ const BACKUP_KEEP = Number(process.env.BACKUP_KEEP) || 30;
 const BACKUP_EVERY_MS = 24 * 60 * 60 * 1000;
 
 export async function runBackup(reason: string): Promise<{ key: string; size: number }> {
-  const [docs, items, base, daily, codes, signatories] = await Promise.all([
+  const [docs, items, base, daily, codes, signatories, changes] = await Promise.all([
     pool.query('SELECT key, data, updated_at FROM app_documents ORDER BY key'),
     pool.query('SELECT * FROM analysis_items ORDER BY id'),
     pool.query('SELECT * FROM baseline_results ORDER BY id'),
     pool.query('SELECT * FROM qc_results ORDER BY id'),
     pool.query('SELECT * FROM qc_codes ORDER BY id'),
-    pool.query('SELECT * FROM signatories ORDER BY id')
+    pool.query('SELECT * FROM signatories ORDER BY id'),
+    pool.query('SELECT * FROM qc_item_changes ORDER BY id')
   ]);
   const payload = {
     app: 'sqc',
@@ -511,7 +638,8 @@ export async function runBackup(reason: string): Promise<{ key: string; size: nu
     baseline_results: base.rows,
     qc_results: daily.rows,
     qc_codes: codes.rows,
-    signatories: signatories.rows
+    signatories: signatories.rows,
+    qc_item_changes: changes.rows
   };
   const body = await gzip(Buffer.from(JSON.stringify(payload)));
   const key = `${BACKUP_PREFIX}sqc-${payload.created_at.replace(/[:.]/g, '-')}.json.gz`;

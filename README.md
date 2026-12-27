@@ -63,6 +63,7 @@ Sistem Pemantauan Peta Kendali Kualitas Mutu Laboratorium (*Statistical Quality 
    - Daftarkan Departemen, Sampel/Control Material, dan Parameter baru beserta 3–10 hasil uji penetapan awal; Mean, SD, dan batas ±1/2/3 SD dihitung otomatis (SD sampel, n − 1).
    - Setiap Departemen/Sampel/Parameter mendapat satu ID tetap (`SQC-00001`, dst.), termasuk data lama. Isi QR/barcode adalah teks ID itu saja. ID disimpan di tabel `qc_codes` dan tidak berubah walau daftar parameter diimpor ulang.
    - Stiker QR: satuan 60 × 30 mm atau lembar A4 (3 × 9).
+   - Tombol edit pada Daftar ID QC mengubah nama, frekuensi, satuan, metode, alat, dan data penetapan awal. ID tidak berubah; saat ganti nama, hasil QC dan notifikasi ikut pindah. Setiap perubahan dicatat (pelaku, waktu, sebelum/sesudah) di tabel `qc_item_changes`.
    - Registrasi hanya bisa dihapus selama belum punya hasil QC harian.
 
 9. **Kalender Pengujian**:

@@ -174,6 +174,32 @@ async function startServer() {
       fail500(res, 'Gagal menyimpan registrasi sampel', e);
     }
   });
+  app.get('/api/samples/:code', can('samples.manage'), async (req: Request, res: Response) => {
+    try {
+      const item = await dataService.getItem(String(req.params.code));
+      if (!item) {
+        res.status(404).json({ error: 'ID QC tidak ditemukan.' });
+        return;
+      }
+      res.json({ item });
+    } catch (e: any) {
+      fail500(res, 'Gagal membaca data registrasi', e);
+    }
+  });
+  app.put('/api/samples/:code', can('samples.manage'), async (req: Request, res: Response) => {
+    try {
+      const r = await dataService.updateItem(String(req.params.code), req.body, req.user!);
+      if (!r.ok) {
+        res.status(r.status).json({ error: r.error });
+        return;
+      }
+      await hub.renameTarget(r.before, r.after);
+      dataChanged();
+      res.json({ item: r.after });
+    } catch (e: any) {
+      fail500(res, 'Gagal menyimpan perubahan', e);
+    }
+  });
   app.delete('/api/samples/:code', can('samples.manage'), async (req: Request, res: Response) => {
     try {
       const r = await dataService.deleteItem(String(req.params.code));

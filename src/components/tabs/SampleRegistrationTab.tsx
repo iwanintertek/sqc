@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, CheckCircle2, FlaskConical, Plus, Printer, Search, Trash2, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, FlaskConical, Pencil, Printer, Search, Trash2 } from 'lucide-react';
 import { AnalysisItem, BaselineLimit, ItemCode, QCDataPoint } from '../../types/sqc';
-import { BASELINE_MAX, BASELINE_MIN, baselineProblem, calculateQCStats } from '../../utils/statistics';
-import { localToday, parseValue } from '../../utils/parse';
+import { BASELINE_MAX, BASELINE_MIN } from '../../utils/statistics';
+import { BaselineEditor, evaluateRuns, formatNumber, inputCls, Run } from '../BaselineEditor';
+import { EditItemDialog } from '../EditItemDialog';
+import { localToday } from '../../utils/parse';
 import { paramKey } from '../../utils/sqcAnalysis';
 import { downloadSticker, downloadStickerSheet, itemQrDataUrl } from '../../utils/stickers';
 
@@ -22,14 +24,7 @@ const FREQUENCIES = [
 ];
 const PAGE = 25;
 
-interface Run {
-  date: string;
-  value: string;
-}
 const emptyRuns = (): Run[] => Array.from({ length: BASELINE_MIN }, () => ({ date: localToday(), value: '' }));
-const num = (n: number) => n.toLocaleString('id-ID', { maximumFractionDigits: 4 });
-const inputCls =
-  'w-full px-3 py-2 rounded-xl bg-navy-900 border border-cloud/10 text-cloud text-xs placeholder-navy-500 focus:outline-none focus:border-gold-500 focus:ring-1 focus:ring-gold-500';
 const unique = (list: string[]) => Array.from(new Set(list)).sort((a, b) => a.localeCompare(b));
 
 const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
@@ -62,17 +57,15 @@ export const SampleRegistrationTab: React.FC<SampleRegistrationTabProps> = ({
   const [search, setSearch] = useState('');
   const [limit, setLimit] = useState(PAGE);
   const [listError, setListError] = useState('');
+  const [listInfo, setListInfo] = useState('');
+  const [editing, setEditing] = useState<string | null>(null);
 
   const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
   const departments = unique(itemCodes.map((c) => c.department));
   const samples = unique(itemCodes.filter((c) => same(c.department, department)).map((c) => c.sample));
   const parameters = unique(itemCodes.map((c) => c.parameter));
 
-  const filled = runs.filter((r) => r.value.trim());
-  const parsed = filled.map((r) => parseValue(r.value));
-  const values = parsed.filter((v): v is number => v !== null);
-  const stats = calculateQCStats(values);
-  const problem = parsed.includes(null) ? 'Ada hasil pengujian yang bukan angka.' : baselineProblem(values);
+  const { filled, problem } = evaluateRuns(runs);
 
   const items = useMemo(() => {
     const baselines = new Map(baselineLimits.map((b) => [paramKey(b.department, b.sample, b.parameter), b]));
@@ -100,8 +93,6 @@ export const SampleRegistrationTab: React.FC<SampleRegistrationTabProps> = ({
       live = false;
     };
   }, [created]);
-
-  const setRun = (i: number, patch: Partial<Run>) => setRuns((list) => list.map((r, k) => (k === i ? { ...r, ...patch } : r)));
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -153,6 +144,7 @@ export const SampleRegistrationTab: React.FC<SampleRegistrationTabProps> = ({
   const remove = async (i: ItemCode) => {
     if (!window.confirm(`Hapus registrasi ${i.code} (${i.sample} – ${i.parameter}) beserta data penetapan awalnya? Stikernya tidak akan berlaku lagi.`)) return;
     setListError('');
+    setListInfo('');
     try {
       const res = await fetch(`/api/samples/${i.code}`, { method: 'DELETE' });
       const json = await res.json().catch(() => ({}));
@@ -164,11 +156,6 @@ export const SampleRegistrationTab: React.FC<SampleRegistrationTabProps> = ({
     }
   };
 
-  const limits = [
-    { label: '±1 SD', low: stats.lcl1sd, high: stats.ucl1sd, cls: 'text-emerald-300' },
-    { label: '±2 SD', low: stats.lwl, high: stats.uwl, cls: 'text-gold-300' },
-    { label: '±3 SD', low: stats.lcl, high: stats.ucl, cls: 'text-rose-300' }
-  ];
   const freqOptions = FREQUENCIES.some((f) => f.value === frequency) ? FREQUENCIES : [{ value: frequency, label: frequency }, ...FREQUENCIES];
 
   return (
@@ -239,68 +226,7 @@ export const SampleRegistrationTab: React.FC<SampleRegistrationTabProps> = ({
               Isi {BASELINE_MIN}–{BASELINE_MAX} hasil pengujian. Mean dan SD dari data ini menjadi batas kendali tetap.
             </p>
           </div>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="space-y-2">
-              {runs.map((r, i) => (
-                <div key={i} className="flex items-center gap-2">
-                  <span className="w-5 text-right text-xs font-mono text-navy-400">{i + 1}</span>
-                  <input type="date" required max={localToday()} value={r.date} onChange={(e) => setRun(i, { date: e.target.value })} aria-label={`Tanggal pengujian ${i + 1}`} className={`${inputCls} !w-36`} />
-                  <input inputMode="decimal" value={r.value} onChange={(e) => setRun(i, { value: e.target.value })} aria-label={`Hasil pengujian ${i + 1}`} placeholder="Hasil" className={`${inputCls} flex-1 font-mono`} />
-                  <button
-                    type="button"
-                    disabled={runs.length <= BASELINE_MIN}
-                    onClick={() => setRuns((list) => list.filter((_, k) => k !== i))}
-                    aria-label={`Hapus baris ${i + 1}`}
-                    className="p-1.5 rounded-lg text-navy-400 hover:text-rose-300 disabled:opacity-30"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
-              {runs.length < BASELINE_MAX && (
-                <button
-                  type="button"
-                  onClick={() => setRuns((list) => [...list, { date: list[list.length - 1].date, value: '' }])}
-                  className="ml-7 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-gold-300 hover:bg-gold-500/10"
-                >
-                  <Plus className="w-4 h-4" /> Tambah hasil ({runs.length}/{BASELINE_MAX})
-                </button>
-              )}
-            </div>
-
-            <div className="rounded-xl bg-navy-900/70 border border-cloud/10 p-4 text-xs h-fit">
-              {problem ? (
-                <p className="text-navy-300">
-                  {values.length < BASELINE_MIN && !parsed.includes(null)
-                    ? `Batas kendali dihitung setelah ${BASELINE_MIN} hasil terisi (baru ${values.length}).`
-                    : problem}
-                </p>
-              ) : (
-                <>
-                  <div className="grid grid-cols-3 gap-2 pb-3 mb-3 border-b border-cloud/10">
-                    {[['Mean', num(stats.mean)], ['SD', num(stats.sd)], ['CV', `${num(stats.cv)}%`]].map(([l, v]) => (
-                      <div key={l}>
-                        <span className="block text-navy-400">{l}</span>
-                        <strong className="font-mono text-base text-cloud">{v}</strong>
-                      </div>
-                    ))}
-                  </div>
-                  <table className="w-full">
-                    <thead className="text-navy-400 text-left">
-                      <tr><th className="font-medium pb-1">Batas</th><th className="font-medium pb-1 text-right">Bawah</th><th className="font-medium pb-1 text-right">Atas</th></tr>
-                    </thead>
-                    <tbody className="font-mono">
-                      {limits.map((l) => (
-                        <tr key={l.label} className={l.cls}>
-                          <td className="py-1">{l.label}</td><td className="text-right">{num(l.low)}</td><td className="text-right">{num(l.high)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </>
-              )}
-            </div>
-          </div>
+          <BaselineEditor runs={runs} onChange={setRuns} />
         </section>
 
         {error && (
@@ -331,6 +257,7 @@ export const SampleRegistrationTab: React.FC<SampleRegistrationTabProps> = ({
             <Printer className="w-4 h-4" /> Stiker A4 ({shown.length})
           </button>
         </div>
+        {listInfo && <p role="status" className="flex items-center gap-1.5 text-xs text-emerald-300"><CheckCircle2 className="w-4 h-4" /> {listInfo}</p>}
         {listError && <p role="alert" className="text-xs text-rose-300">{listError}</p>}
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
@@ -347,8 +274,8 @@ export const SampleRegistrationTab: React.FC<SampleRegistrationTabProps> = ({
                   <td className="pr-3 text-navy-200 whitespace-nowrap">{i.analysis?.frequency || '-'}</td>
                   {i.baseline ? (
                     <>
-                      <td className="pr-3 font-mono text-navy-200">{num(i.baseline.mean)}</td>
-                      <td className="pr-3 font-mono text-navy-200">{num(i.baseline.sd)}</td>
+                      <td className="pr-3 font-mono text-navy-200">{formatNumber(i.baseline.mean)}</td>
+                      <td className="pr-3 font-mono text-navy-200">{formatNumber(i.baseline.sd)}</td>
                     </>
                   ) : (
                     <td colSpan={2} className="pr-3">
@@ -356,6 +283,9 @@ export const SampleRegistrationTab: React.FC<SampleRegistrationTabProps> = ({
                     </td>
                   )}
                   <td className="text-right whitespace-nowrap">
+                    <button type="button" onClick={() => { setListInfo(''); setEditing(i.code); }} title="Edit data" aria-label={`Edit ${i.code}`} className="p-1.5 rounded-lg text-navy-300 hover:text-cloud hover:bg-cloud/10">
+                      <Pencil className="w-4 h-4" />
+                    </button>
                     <button type="button" onClick={() => downloadSticker(i)} title="Unduh stiker" aria-label={`Unduh stiker ${i.code}`} className="p-1.5 rounded-lg text-navy-300 hover:text-cloud hover:bg-cloud/10">
                       <Printer className="w-4 h-4" />
                     </button>
@@ -376,6 +306,21 @@ export const SampleRegistrationTab: React.FC<SampleRegistrationTabProps> = ({
           </button>
         )}
       </div>
+      {editing && (
+        <EditItemDialog
+          code={editing}
+          itemCodes={itemCodes}
+          frequencies={FREQUENCIES}
+          onClose={() => setEditing(null)}
+          onSaved={async () => {
+            // Kartu "Terdaftar dengan ID" bisa memuat nama lama.
+            if (created?.code === editing) setCreated(null);
+            setListInfo(`Perubahan ${editing} tersimpan.`);
+            setEditing(null);
+            await onChanged();
+          }}
+        />
+      )}
     </div>
   );
 };

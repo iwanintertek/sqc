@@ -58,6 +58,17 @@ export interface ItemCode {
   parameter: string;
 }
 
+/** Data lengkap satu ID QC untuk diedit. */
+export interface RegisteredItem extends ItemCode {
+  frequency: string;
+  units: string;
+  testMethod: string;
+  equipmentId: string;
+  baseline: { id: number; date: string; value: number }[];
+  resultCount: number;
+  lastChange: { at: string; by: string } | null;
+}
+
 export const SIGNATORY_KINDS = ['preparer', 'verifier', 'approver'] as const;
 export type SignatoryKind = (typeof SIGNATORY_KINDS)[number];
 export const SIGNATORY_KIND_LABELS: Record<SignatoryKind, string> = {

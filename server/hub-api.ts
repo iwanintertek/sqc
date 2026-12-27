@@ -8,7 +8,7 @@ import express, { NextFunction, Request, Response, Router } from 'express';
 import { DocStore } from './store';
 import { ROLES, UserService, User } from './auth';
 import { DataService } from './qcData';
-import { analyzeDataset, ParameterAnalysis } from '../src/utils/sqcAnalysis';
+import { analyzeDataset, paramKey, ParameterAnalysis, ParameterCombination } from '../src/utils/sqcAnalysis';
 import { longDate, nextDueDate, reminderStage } from '../src/utils/schedule';
 import { diffDays } from '../src/utils/parse';
 
@@ -182,6 +182,24 @@ export function createHubConnector(deps: {
       }
       d.last_scan_at = now;
       d.last_scan_error = null;
+    });
+  }
+
+  /** Parameter diganti nama: pindahkan status & notifikasinya supaya tidak terkirim ulang dan tetap bisa diklik. */
+  async function renameTarget(from: ParameterCombination, to: ParameterCombination): Promise<void> {
+    const a = paramKey(from.department, from.sample, from.parameter);
+    const b = paramKey(to.department, to.sample, to.parameter);
+    if (a === b) return;
+    await journal.update((d) => {
+      if (d.states[a]) d.states[b] = d.states[a];
+      delete d.states[a];
+      for (const n of d.notifications) {
+        if (n.department === from.department && n.sample === from.sample && n.parameter === from.parameter) {
+          n.department = to.department;
+          n.sample = to.sample;
+          n.parameter = to.parameter;
+        }
+      }
     });
   }
 
@@ -442,5 +460,5 @@ export function createHubConnector(deps: {
     fail(res, 500, 'Terjadi kesalahan internal.');
   });
 
-  return { router, startScheduler, scan };
+  return { router, startScheduler, scan, renameTarget };
 }
