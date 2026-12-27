@@ -6,6 +6,9 @@ import {
   TableProperties,
   PlusCircle,
   Bell,
+  CalendarDays,
+  FlaskConical,
+  PenLine,
   ShieldCheck,
   Database,
   KeyRound,
@@ -18,7 +21,7 @@ import type { AuthUser } from './AuthModal';
 import type { Permission } from '../types/permissions';
 import { ROLE_LABELS } from '../types/permissions';
 
-export type PageId = 'dashboard' | 'charts' | 'audit' | 'input' | 'notifications' | 'users' | 'data';
+export type PageId = 'dashboard' | 'charts' | 'audit' | 'calendar' | 'input' | 'samples' | 'notifications' | 'signatories' | 'users' | 'data';
 
 export interface NavItem {
   id: PageId;
@@ -32,8 +35,11 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'dashboard', label: 'Dashboard Utama', icon: LayoutDashboard, group: 'Pemantauan' },
   { id: 'charts', label: 'Bagan & Statistik', icon: LineChart, group: 'Pemantauan', permission: 'charts.view' },
   { id: 'audit', label: 'Audit Data Mentah', icon: TableProperties, group: 'Pemantauan', permission: 'audit.view' },
+  { id: 'calendar', label: 'Kalender Pengujian', icon: CalendarDays, group: 'Pemantauan' },
   { id: 'input', label: 'Input QC Baru', icon: PlusCircle, group: 'Pencatatan', permission: 'results.create' },
+  { id: 'samples', label: 'Registrasi Sampel QC', icon: FlaskConical, group: 'Pencatatan', permission: 'samples.manage' },
   { id: 'notifications', label: 'Notifikasi', icon: Bell, group: 'Pencatatan', permission: 'notifications.view' },
+  { id: 'signatories', label: 'Pengesahan & TTD', icon: PenLine, group: 'Administrasi', permission: 'signatories.manage' },
   { id: 'users', label: 'Pengguna & Hak Akses', icon: ShieldCheck, group: 'Administrasi', permission: 'users.manage' },
   { id: 'data', label: 'Impor & Cadangan Data', icon: Database, group: 'Administrasi', permission: 'data.manage' }
 ];

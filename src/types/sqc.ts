@@ -36,6 +36,8 @@ export interface BaselineLimit {
   sd: number;
   cv: number;
   count?: number;
+  /** Tanggal uji penetapan terakhir (YYYY-MM-DD). */
+  lastDate?: string | null;
 }
 
 export interface AnalysisItem {
@@ -43,6 +45,37 @@ export interface AnalysisItem {
   sample: string;
   parameter: string;
   frequency: string;
+  units?: string;
+  testMethod?: string;
+  equipmentId?: string;
+}
+
+/** ID stiker QR/barcode untuk satu Departemen/Sample/Parameter. */
+export interface ItemCode {
+  code: string;
+  department: string;
+  sample: string;
+  parameter: string;
+}
+
+export const SIGNATORY_KINDS = ['preparer', 'verifier', 'approver'] as const;
+export type SignatoryKind = (typeof SIGNATORY_KINDS)[number];
+export const SIGNATORY_KIND_LABELS: Record<SignatoryKind, string> = {
+  preparer: 'Dibuat / Diuji Oleh',
+  verifier: 'Diperiksa / Diverifikasi Oleh',
+  approver: 'Disetujui Oleh'
+};
+
+export interface Signatory {
+  id: number;
+  kind: SignatoryKind;
+  name: string;
+  title: string;
+  /** Data URL PNG, atau null bila belum ada tanda tangan. */
+  signature: string | null;
+  is_default: boolean;
+  updated_at: string;
+  updated_by: string | null;
 }
 
 export interface QCStats {
@@ -68,6 +101,8 @@ export interface FrequencyReminderItem {
   frequency: string;
   intervalDays: number;
   lastTestDate: string | null;
+  /** Tanggal penetapan batas awal; acuan jadwal bila belum ada hasil harian. */
+  baselineDate: string | null;
   daysSinceLastTest: number | null;
   isOverdue: boolean;
   status: 'OVERDUE' | 'ON_SCHEDULE' | 'NO_DATA';
@@ -86,4 +121,8 @@ export interface PDFSignOffConfig {
   verifierRole: string;
   approverName: string;
   approverRole: string;
+  /** Data URL PNG; kosong = kolom tanda tangan dibiarkan kosong. */
+  preparerSignature?: string | null;
+  verifierSignature?: string | null;
+  approverSignature?: string | null;
 }

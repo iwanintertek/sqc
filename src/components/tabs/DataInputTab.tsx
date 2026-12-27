@@ -1,11 +1,18 @@
-import React, { useState, useEffect } from 'react';
+import React, { useRef, useState } from 'react';
 import { PlusCircle, Send, CheckCircle2, AlertCircle, Info, Sparkles, Layers, TestTube2, Sliders, Calendar, User, FileText } from 'lucide-react';
 import { QCDataPoint, QCStats } from '../../types/sqc';
+import { localToday } from '../../utils/parse';
+import { ScanCodeInput } from '../ScanCodeInput';
 
 interface DataInputTabProps {
   department: string;
   sample: string;
   parameter: string;
+  /** ID stiker parameter yang sedang dipilih. */
+  code?: string;
+  /** Nama akun yang login; server juga mencatat nama ini. */
+  analystName: string;
+  onScan: (text: string) => string | null;
   stats: QCStats;
   onAddDataPoint: (newPoint: QCDataPoint) => Promise<boolean>;
   onNavigateToChart: () => void;
@@ -15,13 +22,16 @@ export const DataInputTab: React.FC<DataInputTabProps> = ({
   department,
   sample,
   parameter,
+  code,
+  analystName,
+  onScan,
   stats,
   onAddDataPoint,
   onNavigateToChart
 }) => {
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(localToday);
   const [valueStr, setValueStr] = useState('');
-  const [analyst, setAnalyst] = useState('Budi Santoso');
+  const valueInput = useRef<HTMLInputElement>(null);
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitStatus, setSubmitStatus] = useState<{
@@ -55,7 +65,7 @@ export const DataInputTab: React.FC<DataInputTabProps> = ({
       sample,
       parameter,
       value: numVal,
-      analyst: analyst.trim() || 'Analis Laboratorium',
+      analyst: analystName,
       notes: notes.trim()
     };
 
@@ -84,8 +94,21 @@ export const DataInputTab: React.FC<DataInputTabProps> = ({
     }
   };
 
+  const handleScan = (text: string): string | null => {
+    const problem = onScan(text);
+    if (!problem) {
+      // Nilai yang sempat diketik milik parameter sebelumnya; kosongkan lalu siap mengetik hasil.
+      setValueStr('');
+      setSubmitStatus({ type: null, message: '' });
+      valueInput.current?.focus();
+    }
+    return problem;
+  };
+
   return (
     <div className="max-w-3xl mx-auto space-y-6">
+      <ScanCodeInput onScan={handleScan} />
+
       {/* Title */}
       <div className="glass-card rounded-2xl p-6 border border-cloud/10 shadow-xl">
         <div className="flex items-center gap-3 mb-2">
@@ -125,6 +148,7 @@ export const DataInputTab: React.FC<DataInputTabProps> = ({
             <div>
               <span className="text-[10px] text-navy-400 block">Parameter Analisis</span>
               <strong className="text-cloud truncate block">{parameter}</strong>
+              {code && <span className="font-mono text-[11px] text-gold-300">{code}</span>}
             </div>
           </div>
         </div>
@@ -179,18 +203,13 @@ export const DataInputTab: React.FC<DataInputTabProps> = ({
 
           {/* Analis (Tested By) */}
           <div>
-            <label className="flex items-center gap-1.5 text-xs font-medium text-navy-300 mb-1.5">
+            <span className="flex items-center gap-1.5 text-xs font-medium text-navy-300 mb-1.5">
               <User className="w-3.5 h-3.5 text-gold-400" />
-              <span>Nama Analis (Tested By)</span>
-            </label>
-            <input
-              type="text"
-              value={analyst}
-              onChange={(e) => setAnalyst(e.target.value)}
-              placeholder="e.g. Budi Santoso, S.Si"
-              required
-              className="w-full px-3 py-2.5 rounded-xl bg-navy-900 border border-cloud/10 text-cloud text-xs focus:outline-none focus:border-gold-500 focus:ring-1 focus:ring-gold-500"
-            />
+              <span>Nama Analis (Analyzed By)</span>
+            </span>
+            <div className="w-full px-3 py-2.5 rounded-xl bg-navy-900/50 border border-cloud/10 text-cloud text-xs">
+              {analystName} <span className="text-navy-400">(akun yang login)</span>
+            </div>
           </div>
         </div>
 
@@ -206,6 +225,7 @@ export const DataInputTab: React.FC<DataInputTabProps> = ({
             </span>
           </label>
           <input
+            ref={valueInput}
             type="text"
             value={valueStr}
             onChange={(e) => setValueStr(e.target.value)}

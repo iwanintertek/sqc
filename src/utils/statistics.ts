@@ -55,6 +55,22 @@ export function calculateQCStats(values: number[]): QCStats {
   };
 }
 
+/** Jumlah pengujian untuk menetapkan batas kendali awal. */
+export const BASELINE_MIN = 3;
+export const BASELINE_MAX = 10;
+
+/** Alasan data penetapan awal belum bisa dipakai, atau null bila sudah layak. */
+export function baselineProblem(values: number[]): string | null {
+  if (values.length < BASELINE_MIN || values.length > BASELINE_MAX) {
+    return `Data penetapan awal harus ${BASELINE_MIN}–${BASELINE_MAX} hasil pengujian.`;
+  }
+  // Mean/SD disimpan 4 desimal dan nilai 0 dianggap "belum ada batas" oleh getStatsForParam.
+  const { mean, sd } = calculateQCStats(values);
+  if (sd === 0) return 'SD bernilai 0 (semua hasil sama atau selisihnya < 0,0001), sehingga batas 1SD–3SD tidak dapat dibuat.';
+  if (mean === 0) return 'Mean bernilai 0, sehingga batas kendali tidak dapat dibuat.';
+  return null;
+}
+
 /**
  * Menghitung nilai Z-Score penyimpangan SD
  */

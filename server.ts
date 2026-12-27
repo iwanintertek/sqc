@@ -25,6 +25,7 @@ import {
   runBackup,
   startBackupScheduler
 } from './server/qcData';
+import { createSignatoryRouter } from './server/signatories';
 import { getObjectStream, storageInfo } from './server/storage';
 import { createHubConnector, defaultJournal, HubJournalFile } from './server/hub-api';
 
@@ -132,7 +133,7 @@ async function startServer() {
   // 4. Tambah hasil QC
   app.post('/api/results', can('results.create'), async (req: Request, res: Response) => {
     try {
-      const r = await dataService.addResult(req.body, req.user!.username);
+      const r = await dataService.addResult(req.body, req.user!);
       if (!r.ok) {
         res.status(400).json({ error: r.error });
         return;
@@ -158,6 +159,44 @@ async function startServer() {
       fail500(res, 'Gagal menghapus hasil QC', e);
     }
   });
+
+  // Registrasi sampel/parameter QC + batas kendali awal
+  app.post('/api/samples', can('samples.manage'), async (req: Request, res: Response) => {
+    try {
+      const r = await dataService.registerItem(req.body, req.user!);
+      if (!r.ok) {
+        res.status(r.status).json({ error: r.error });
+        return;
+      }
+      dataChanged();
+      res.status(201).json({ item: r.item });
+    } catch (e: any) {
+      fail500(res, 'Gagal menyimpan registrasi sampel', e);
+    }
+  });
+  app.delete('/api/samples/:code', can('samples.manage'), async (req: Request, res: Response) => {
+    try {
+      const r = await dataService.deleteItem(String(req.params.code));
+      if (!r.ok) {
+        res.status(r.status).json({ error: r.error });
+        return;
+      }
+      dataChanged();
+      res.json({ ok: true });
+    } catch (e: any) {
+      fail500(res, 'Gagal menghapus registrasi sampel', e);
+    }
+  });
+
+  // Referensi pengesahan: dibaca pembuat formulir PDF, diubah pemegang hak pengesahan.
+  app.use(
+    '/api/signatories',
+    createSignatoryRouter({
+      canRead: (req, res, next) =>
+        can(users.permissionsFor(req.user!).includes('signatories.manage') ? 'signatories.manage' : 'reports.export')(req, res, next),
+      canManage: can('signatories.manage')
+    })
+  );
 
   // 5. Administrasi penyimpanan (admin)
   app.get('/api/admin/storage', can('data.manage'), async (_req: Request, res: Response) => {

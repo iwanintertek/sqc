@@ -1,11 +1,13 @@
 // Data QC di PostgreSQL: baca dataset, tambah/hapus hasil, impor CSV (diarsipkan ke RustFS), dan cadangan ke RustFS.
 import zlib from 'node:zlib';
 import { promisify } from 'node:util';
-import { pool, withTransaction } from './db';
+import { ensureItemCodes, pool, withTransaction } from './db';
 import { storageEnabled, putObject, listObjects, deleteObject, ensureBucket } from './storage';
 import { parseCSVToRows } from '../src/utils/csvParser';
-import type { SQCDataset } from '../src/utils/sqcAnalysis';
-import type { AnalysisItem, BaselineLimit, QCDataPoint } from '../src/types/sqc';
+import { formatItemCode, parseItemCode, parseValue } from '../src/utils/parse';
+import { BASELINE_MAX, baselineProblem } from '../src/utils/statistics';
+import { paramKey, type SQCDataset } from '../src/utils/sqcAnalysis';
+import type { AnalysisItem, BaselineLimit, ItemCode, QCDataPoint } from '../src/types/sqc';
 
 const gzip = promisify(zlib.gzip);
 
@@ -38,34 +40,30 @@ export function normalizeDate(raw: unknown): string | null {
   return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
-/** Angka dengan titik atau koma desimal ("12,5" / "12.5"); null jika kosong/tidak valid. */
-export function parseValue(raw: unknown): number | null {
-  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
-  const s = String(raw ?? '').trim().replace(/\s+/g, '').replace(/,/g, '.');
-  if (!s || !/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(s)) return null;
-  const n = Number(s);
-  return Number.isFinite(n) ? n : null;
-}
-
 const text = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
 
 // ---------- Dataset ----------
 async function loadFromDb(): Promise<SQCDataset> {
-  const [items, limits, results] = await Promise.all([
-    pool.query(`SELECT department, sample, parameter, frequency FROM analysis_items ORDER BY department, sample, parameter`),
+  const [items, limits, results, codes] = await Promise.all([
+    pool.query(`SELECT department, sample, parameter, frequency, units, test_method, equipment_id FROM analysis_items ORDER BY department, sample, parameter`),
     pool.query(`
-      SELECT department, sample, parameter, avg(value) AS mean, coalesce(stddev_samp(value), 0) AS sd, count(*)::int AS n
+      SELECT department, sample, parameter, avg(value) AS mean, coalesce(stddev_samp(value), 0) AS sd, count(*)::int AS n,
+             max(test_date) AS last_date
       FROM baseline_results GROUP BY department, sample, parameter ORDER BY department, sample, parameter`),
     pool.query(`
       SELECT id, department, sample, parameter, test_date, value, analyst, notes
-      FROM qc_results ORDER BY department, sample, parameter, test_date, id`)
+      FROM qc_results ORDER BY department, sample, parameter, test_date, id`),
+    pool.query('SELECT id, department, sample, parameter FROM qc_codes ORDER BY id')
   ]);
 
   const analysisList: AnalysisItem[] = items.rows.map((r) => ({
     department: r.department,
     sample: r.sample,
     parameter: r.parameter,
-    frequency: r.frequency
+    frequency: r.frequency,
+    units: r.units,
+    testMethod: r.test_method,
+    equipmentId: r.equipment_id
   }));
 
   const baselineLimits: BaselineLimit[] = limits.rows.map((r) => {
@@ -78,7 +76,8 @@ async function loadFromDb(): Promise<SQCDataset> {
       mean: round(mean, 4),
       sd: round(sd, 4),
       cv: mean !== 0 ? round((sd / Math.abs(mean)) * 100, 2) : 0,
-      count: r.n
+      count: r.n,
+      lastDate: r.last_date
     };
   });
 
@@ -101,7 +100,13 @@ async function loadFromDb(): Promise<SQCDataset> {
     };
   });
 
-  return { baselineLimits, dailyPoints, analysisList };
+  // Hanya ID yang parameternya masih ada (ID lama tetap tersimpan, siap dipakai lagi bila parameternya diimpor ulang).
+  const known = new Set([...analysisList, ...baselineLimits, ...dailyPoints].map((x) => paramKey(x.department, x.sample, x.parameter)));
+  const itemCodes: ItemCode[] = codes.rows
+    .filter((r) => known.has(paramKey(r.department, r.sample, r.parameter)))
+    .map((r) => ({ code: formatItemCode(r.id), department: r.department, sample: r.sample, parameter: r.parameter }));
+
+  return { baselineLimits, dailyPoints, analysisList, itemCodes };
 }
 
 // ---------- Impor CSV ----------
@@ -239,6 +244,8 @@ function parseImport(kind: ImportKind, csv: string) {
 }
 
 // ---------- Layanan ----------
+type RegisterResult = { ok: true; item: ItemCode } | { ok: false; status: number; error: string };
+
 export function createDataService() {
   let cache: { value: LoadedDataset; at: number } | null = null;
   let inflight: Promise<LoadedDataset> | null = null;
@@ -279,13 +286,14 @@ export function createDataService() {
   };
   const version = () => `${bootId}.${changes}`;
 
-  async function addResult(input: any, username: string): Promise<{ ok: true; point: QCDataPoint } | { ok: false; error: string }> {
+  /** Nama analis selalu diambil dari akun yang login, bukan dari isian browser. */
+  async function addResult(input: any, user: { username: string; name: string }): Promise<{ ok: true; point: QCDataPoint } | { ok: false; error: string }> {
     const department = text(input?.department, 120);
     const sample = text(input?.sample, 200);
     const parameter = text(input?.parameter, 200);
     const test_date = normalizeDate(input?.date);
     const value = parseValue(input?.value);
-    const analyst = text(input?.analyst, 120);
+    const analyst = text(user.name || user.username, 120);
     const notes = text(input?.notes, 1000);
     if (!department || !sample || !parameter) return { ok: false, error: 'Departemen, sample, dan parameter wajib diisi.' };
     if (!test_date) return { ok: false, error: 'Tanggal tidak valid (format YYYY-MM-DD).' };
@@ -300,7 +308,7 @@ export function createDataService() {
     const { rows } = await pool.query(
       `INSERT INTO qc_results (department, sample, parameter, test_date, value, analyst, notes, source, created_by)
        VALUES ($1,$2,$3,$4,$5,$6,$7,'app',$8) RETURNING id`,
-      [department, sample, parameter, test_date, value, analyst, notes, username]
+      [department, sample, parameter, test_date, value, analyst, notes, user.username]
     );
     invalidate();
     return {
@@ -346,6 +354,7 @@ export function createDataService() {
             [it.department, it.sample, it.parameter, it.frequency, it.test_method, it.equipment_id, it.property, it.units, it.implementation_date, it.qc_sample_id]
           );
         }
+        await ensureItemCodes(c);
         return;
       }
       const table = kind === 'baseline' ? 'baseline_results' : 'qc_results';
@@ -364,6 +373,7 @@ export function createDataService() {
           params
         );
       }
+      await ensureItemCodes(c);
     });
     invalidate();
 
@@ -380,6 +390,90 @@ export function createDataService() {
     };
   }
 
+  /**
+   * Registrasi parameter QC baru + 3–10 hasil uji penetapan awal (dasar mean/SD). ID stiker dibuat otomatis.
+   * Parameter yang sudah terdaftar tetapi belum punya batas awal boleh dilengkapi lewat jalur yang sama.
+   */
+  async function registerItem(input: any, user: { username: string; name: string }): Promise<RegisterResult> {
+    const fail = (status: number, error: string): RegisterResult => ({ ok: false, status, error });
+    let department = text(input?.department, 120);
+    let sample = text(input?.sample, 200);
+    let parameter = text(input?.parameter, 200);
+    const frequency = text(input?.frequency, 40);
+    if (!department || !sample || !parameter) return fail(400, 'Departemen, sampel, dan parameter wajib diisi.');
+    if (!frequency) return fail(400, 'Frekuensi pengujian wajib dipilih.');
+    const raw: any[] = Array.isArray(input?.baseline) ? input.baseline.slice(0, BASELINE_MAX + 1) : [];
+    const runs: { date: string; value: number }[] = [];
+    for (const [i, r] of raw.entries()) {
+      const date = normalizeDate(r?.date);
+      const value = parseValue(r?.value);
+      if (!date) return fail(400, `Tanggal pengujian ke-${i + 1} tidak valid.`);
+      if (value === null) return fail(400, `Hasil pengujian ke-${i + 1} harus berupa angka.`);
+      runs.push({ date, value });
+    }
+    const problem = baselineProblem(runs.map((r) => r.value));
+    if (problem) return fail(400, problem);
+
+    const result = await withTransaction(async (c): Promise<RegisterResult> => {
+      // Satu registrasi pada satu waktu, supaya klik ganda tidak menggandakan data awal.
+      await c.query(`SELECT pg_advisory_xact_lock(hashtext('sqc-register'))`);
+      // Samakan dengan penulisan yang sudah ada ("petchem" → "Petchem") agar tidak terbentuk departemen/sampel kembar.
+      const same = async (column: string, value: string, where: string, params: string[]) => {
+        const q = await c.query(`SELECT ${column} AS v FROM qc_codes WHERE lower(${column}) = lower($1) ${where} ORDER BY (${column} = $1) DESC, id LIMIT 1`, [value, ...params]);
+        return (q.rows[0]?.v as string) ?? value;
+      };
+      department = await same('department', department, '', []);
+      sample = await same('sample', sample, 'AND department = $2', [department]);
+      parameter = await same('parameter', parameter, 'AND department = $2 AND sample = $3', [department, sample]);
+      const key = [department, sample, parameter];
+
+      const existing = await c.query('SELECT 1 FROM baseline_results WHERE department=$1 AND sample=$2 AND parameter=$3 LIMIT 1', key);
+      if (existing.rowCount) return fail(409, `Parameter "${parameter}" pada sampel "${sample}" sudah terdaftar dan sudah punya batas kendali awal.`);
+
+      await c.query(
+        `INSERT INTO analysis_items (department, sample, parameter, frequency, test_method, equipment_id, units, implementation_date)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+         ON CONFLICT (department, sample, parameter) DO UPDATE SET
+           frequency = EXCLUDED.frequency,
+           test_method = COALESCE(NULLIF(EXCLUDED.test_method, ''), analysis_items.test_method),
+           equipment_id = COALESCE(NULLIF(EXCLUDED.equipment_id, ''), analysis_items.equipment_id),
+           units = COALESCE(NULLIF(EXCLUDED.units, ''), analysis_items.units)`,
+        [...key, frequency, text(input?.testMethod, 200), text(input?.equipmentId, 200), text(input?.units, 40), runs.map((r) => r.date).sort().at(-1)]
+      );
+      for (const r of runs) {
+        await c.query(
+          `INSERT INTO baseline_results (department, sample, parameter, test_date, value, analyst, source, created_by)
+           VALUES ($1,$2,$3,$4,$5,$6,'registrasi',$7)`,
+          [...key, r.date, r.value, text(user.name || user.username, 120), user.username]
+        );
+      }
+      await ensureItemCodes(c);
+      const code = await c.query('SELECT id FROM qc_codes WHERE department=$1 AND sample=$2 AND parameter=$3', key);
+      return { ok: true, item: { code: formatItemCode(code.rows[0].id), department, sample, parameter } };
+    });
+    if (result.ok) invalidate();
+    return result;
+  }
+
+  /** Batalkan registrasi yang salah. Ditolak bila sudah ada hasil QC harian. */
+  async function deleteItem(rawCode: string): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+    const id = parseItemCode(rawCode);
+    const result = await withTransaction(async (c) => {
+      await c.query(`SELECT pg_advisory_xact_lock(hashtext('sqc-register'))`);
+      const { rows } = await c.query('SELECT department, sample, parameter FROM qc_codes WHERE id = $1', [id]);
+      if (!rows[0]) return { ok: false as const, status: 404, error: 'ID QC tidak ditemukan.' };
+      const key = [rows[0].department, rows[0].sample, rows[0].parameter];
+      const used = await c.query('SELECT 1 FROM qc_results WHERE department=$1 AND sample=$2 AND parameter=$3 LIMIT 1', key);
+      if (used.rowCount) return { ok: false as const, status: 409, error: 'Tidak dapat dihapus: parameter ini sudah punya hasil QC harian.' };
+      for (const table of ['baseline_results', 'analysis_items', 'qc_codes']) {
+        await c.query(`DELETE FROM ${table} WHERE department=$1 AND sample=$2 AND parameter=$3`, key);
+      }
+      return { ok: true as const };
+    });
+    if (result.ok) invalidate();
+    return result;
+  }
+
   async function counts() {
     const { rows } = await pool.query(`
       SELECT (SELECT count(*) FROM analysis_items)::int AS analysis_items,
@@ -389,7 +483,7 @@ export function createDataService() {
     return rows[0];
   }
 
-  return { getDataset, lastError: () => lastError, invalidate, version, addResult, deleteResult, importCsv, counts };
+  return { getDataset, lastError: () => lastError, invalidate, version, addResult, deleteResult, registerItem, deleteItem, importCsv, counts };
 }
 export type DataService = ReturnType<typeof createDataService>;
 
@@ -399,11 +493,13 @@ const BACKUP_KEEP = Number(process.env.BACKUP_KEEP) || 30;
 const BACKUP_EVERY_MS = 24 * 60 * 60 * 1000;
 
 export async function runBackup(reason: string): Promise<{ key: string; size: number }> {
-  const [docs, items, base, daily] = await Promise.all([
+  const [docs, items, base, daily, codes, signatories] = await Promise.all([
     pool.query('SELECT key, data, updated_at FROM app_documents ORDER BY key'),
     pool.query('SELECT * FROM analysis_items ORDER BY id'),
     pool.query('SELECT * FROM baseline_results ORDER BY id'),
-    pool.query('SELECT * FROM qc_results ORDER BY id')
+    pool.query('SELECT * FROM qc_results ORDER BY id'),
+    pool.query('SELECT * FROM qc_codes ORDER BY id'),
+    pool.query('SELECT * FROM signatories ORDER BY id')
   ]);
   const payload = {
     app: 'sqc',
@@ -413,7 +509,9 @@ export async function runBackup(reason: string): Promise<{ key: string; size: nu
     app_documents: docs.rows,
     analysis_items: items.rows,
     baseline_results: base.rows,
-    qc_results: daily.rows
+    qc_results: daily.rows,
+    qc_codes: codes.rows,
+    signatories: signatories.rows
   };
   const body = await gzip(Buffer.from(JSON.stringify(payload)));
   const key = `${BACKUP_PREFIX}sqc-${payload.created_at.replace(/[:.]/g, '-')}.json.gz`;

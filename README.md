@@ -36,9 +36,11 @@ Sistem Pemantauan Peta Kendali Kualitas Mutu Laboratorium (*Statistical Quality 
    - Tabel Spesifikasi Parameter & Batas Kontrol.
    - Grafik Vektor Levey-Jennings yang digambar langsung dengan API `jsPDF`.
    - Kotak Pedoman Singkat Aturan Westgard.
-   - Tabel Pengesahan 3 Kolom (*Dibuat / Diuji*, *Diperiksa / Diverifikasi*, *Disetujui*) lengkap dengan dropdown jabatan standar & opsi input manual kustom.
+   - Tabel Pengesahan 3 Kolom (*Dibuat / Diuji*, *Diperiksa / Diverifikasi*, *Disetujui*): nama, jabatan, dan tanda tangan dipilih dari menu **Pengesahan & TTD**, atau diisi manual (tanpa tanda tangan). Formulir kosong tidak pernah memuat tanda tangan.
 
 5. **Perekaman Hasil QC Baru**:
+   - **Scan stiker** (scanner USB, kamera HP, atau ketik ID) langsung memilih Departemen/Sampel/Parameter.
+   - Nama analis (*Analyzed by*) selalu diambil server dari akun yang login.
    - Form input cepat terisi otomatis dari seleksi filter aktif.
    - Prediksi instan Z-score sebelum disimpan.
    - Hasil disimpan langsung ke database server (`POST /api/results`); admin dapat menghapus hasil yang salah dari Log Audit.
@@ -55,7 +57,18 @@ Sistem Pemantauan Peta Kendali Kualitas Mutu Laboratorium (*Statistical Quality 
    - **Ganti Password** sendiri dari panel navigasi.
    - Tema warna: navy `#282F44`, emas `#E6AF2E`, emas muda `#F5D061`, abu terang `#ECECEC` (didefinisikan di `src/index.css` sebagai palet `navy`, `gold`, `cloud`).
 
-8. **Keamanan**:
+8. **Registrasi Sampel QC** (hak akses `samples.manage`):
+   - Daftarkan Departemen, Sampel/Control Material, dan Parameter baru beserta 3–10 hasil uji penetapan awal; Mean, SD, dan batas ±1/2/3 SD dihitung otomatis (SD sampel, n − 1).
+   - Setiap Departemen/Sampel/Parameter mendapat satu ID tetap (`SQC-00001`, dst.), termasuk data lama. Isi QR/barcode adalah teks ID itu saja. ID disimpan di tabel `qc_codes` dan tidak berubah walau daftar parameter diimpor ulang.
+   - Stiker QR: satuan 60 × 30 mm atau lembar A4 (3 × 9).
+   - Registrasi hanya bisa dihapus selama belum punya hasil QC harian.
+
+9. **Kalender Pengujian**:
+   - Jatuh tempo = uji terakhir + interval frekuensi (7/14/30 hari; *When used* 60 hari). Uji terlambat ditampilkan di hari ini; jadwal berikutnya diproyeksikan tiap interval.
+   - Parameter baru tanpa hasil harian dihitung dari tanggal penetapan batas awalnya (berlaku juga untuk status OVERDUE dan notifikasi).
+   - Unduh PDF dan Excel sesuai bulan dan filter yang tampil (hak akses `reports.export`).
+
+10. **Keamanan**:
    - Login diverifikasi di server (`/api/auth/login`), password di-hash scrypt, sesi berupa cookie httpOnly bertanda tangan HMAC (berlaku 12 jam). Tidak ada kredensial bawaan.
    - Mengubah peran, menonaktifkan, atau mereset password langsung mengakhiri sesi pengguna tersebut. Admin tidak dapat menonaktifkan/menurunkan dirinya sendiri, dan minimal satu Administrator QC aktif harus ada.
    - Pembatasan percobaan login gagal (per IP & per akun, 15 menit).
@@ -95,7 +108,7 @@ npm start
 
 | Komponen | Isi |
 |---|---|
-| PostgreSQL (`DATABASE_URL`) | Tabel `analysis_items` (daftar parameter), `baseline_results` (data penetapan batas kendali awal → mean/SD/CV dihitung server), `qc_results` (hasil QC harian), `app_documents` (pengguna, hak akses peran, jurnal notifikasi, status baca notifikasi per pengguna). Skema dibuat otomatis saat start. |
+| PostgreSQL (`DATABASE_URL`) | Tabel `analysis_items` (daftar parameter), `baseline_results` (data penetapan batas kendali awal → mean/SD/CV dihitung server), `qc_results` (hasil QC harian), `qc_codes` (ID stiker), `signatories` (nama, jabatan, tanda tangan pengesahan), `app_documents` (pengguna, hak akses peran, jurnal notifikasi, status baca notifikasi per pengguna). Skema dibuat otomatis saat start. |
 | RustFS / S3 (`S3_*`) | `imports/<jenis>/…csv` — arsip setiap file CSV yang diimpor; `backups/sqc-…json.gz` — cadangan seluruh database (otomatis harian, 30 terakhir disimpan, bisa dibuat/unduh manual di menu Impor & Cadangan Data). |
 
 Google Sheets / Apps Script tidak dipakai lagi. Data dari spreadsheet "SQC 2.0" dimigrasikan pada 2026-12-20 lewat fitur **Impor CSV** (menu Impor & Cadangan Data), yang juga bisa dipakai untuk impor massal berikutnya (`POST /api/admin/import?kind=analysis|baseline|daily&mode=replace|append`, body `text/csv`).

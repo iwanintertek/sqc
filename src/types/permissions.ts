@@ -14,6 +14,8 @@ export type Permission =
   | 'results.create'
   | 'results.delete'
   | 'reports.export'
+  | 'samples.manage'
+  | 'signatories.manage'
   | 'data.manage'
   | 'users.manage';
 
@@ -31,7 +33,9 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'notifications.view', label: 'Notifikasi', description: 'Menerima notifikasi pelanggaran Westgard dan uji terlambat.' },
   { key: 'results.create', label: 'Input Hasil QC', description: 'Menyimpan hasil QC baru ke database.' },
   { key: 'results.delete', label: 'Hapus Hasil QC', description: 'Menghapus hasil QC yang salah dari Log Audit.' },
-  { key: 'reports.export', label: 'Unduh Laporan', description: 'Membuat Formulir PDF dan mengunduh CSV.' },
+  { key: 'reports.export', label: 'Unduh Laporan', description: 'Membuat Formulir PDF, mengunduh CSV, dan mengunduh kalender uji (PDF/Excel).' },
+  { key: 'samples.manage', label: 'Registrasi Sampel QC', description: 'Mendaftarkan sampel/parameter baru, menetapkan batas kendali awal, dan mencetak stiker ID.' },
+  { key: 'signatories.manage', label: 'Pengesahan & TTD', description: 'Mengelola referensi nama, jabatan, dan tanda tangan pada formulir PDF.' },
   { key: 'data.manage', label: 'Impor & Cadangan Data', description: 'Impor CSV massal serta membuat/mengunduh cadangan database.' },
   { key: 'users.manage', label: 'Pengguna & Hak Akses', description: 'Mengelola akun pengguna dan hak akses peran.', adminOnly: true }
 ];

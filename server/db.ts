@@ -69,13 +69,53 @@ CREATE TABLE IF NOT EXISTS qc_results (
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS qc_results_param_idx ON qc_results (department, sample, parameter, test_date);
+
+-- ID stiker (QR/barcode) per Departemen/Sample/Parameter. Sengaja terpisah dari analysis_items: impor CSV mode
+-- "ganti" menghapus dan mengisi ulang daftar parameter, sedangkan ID pada stiker yang sudah dicetak harus tetap.
+CREATE TABLE IF NOT EXISTS qc_codes (
+  id          serial PRIMARY KEY,
+  department  text NOT NULL,
+  sample      text NOT NULL,
+  parameter   text NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (department, sample, parameter)
+);
+
+-- Referensi nama & tanda tangan untuk tabel pengesahan formulir PDF
+CREATE TABLE IF NOT EXISTS signatories (
+  id          serial PRIMARY KEY,
+  kind        text NOT NULL,
+  name        text NOT NULL,
+  title       text NOT NULL,
+  signature   text,
+  is_default  boolean NOT NULL DEFAULT false,
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  updated_by  text
+);
 `;
+
+/** Beri ID untuk setiap kombinasi yang belum punya (ID lama tidak pernah berubah). */
+export async function ensureItemCodes(db: Pick<pg.Pool, 'query'> | pg.PoolClient): Promise<void> {
+  await (db as pg.Pool).query(`
+    INSERT INTO qc_codes (department, sample, parameter)
+    SELECT department, sample, parameter FROM (
+      SELECT department, sample, parameter FROM analysis_items
+      UNION SELECT department, sample, parameter FROM baseline_results
+      UNION SELECT department, sample, parameter FROM qc_results
+    ) k
+    WHERE NOT EXISTS (
+      SELECT 1 FROM qc_codes c WHERE c.department = k.department AND c.sample = k.sample AND c.parameter = k.parameter
+    )
+    ORDER BY department, sample, parameter
+    ON CONFLICT DO NOTHING`);
+}
 
 export async function initDatabase(): Promise<void> {
   if (!connectionString) {
     throw new Error('DATABASE_URL wajib diisi (PostgreSQL).');
   }
   await pool.query(SCHEMA);
+  await ensureItemCodes(pool);
   console.log('[SQC DB] Skema siap.');
 }
 

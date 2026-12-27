@@ -4,6 +4,7 @@ import {
   QCDataPoint,
   BaselineLimit,
   AnalysisItem,
+  ItemCode,
   QCStats,
   SystemStatus,
   WestgardRuleViolation,
@@ -32,6 +33,10 @@ import { DataInputTab } from './components/tabs/DataInputTab';
 import { RawDataAuditTab } from './components/tabs/RawDataAuditTab';
 import { NotificationsTab } from './components/tabs/NotificationsTab';
 import { UsersTab } from './components/tabs/UsersTab';
+import { CalendarTab } from './components/tabs/CalendarTab';
+import { SampleRegistrationTab } from './components/tabs/SampleRegistrationTab';
+import { SignatoriesTab } from './components/tabs/SignatoriesTab';
+import { formatItemCode, parseItemCode } from './utils/parse';
 import { DataManagementTab } from './components/tabs/DataManagementTab';
 
 /** Selang sinkron otomatis (cek versi data, notifikasi, hak akses). */
@@ -68,6 +73,7 @@ export function App() {
   const [baselineLimits, setBaselineLimits] = useState<BaselineLimit[]>([]);
   const [dailyPoints, setDailyPoints] = useState<QCDataPoint[]>([]);
   const [analysisList, setAnalysisList] = useState<AnalysisItem[]>([]);
+  const [itemCodes, setItemCodes] = useState<ItemCode[]>([]);
 
   const loadDataset = useCallback(async (): Promise<boolean> => {
     try {
@@ -84,6 +90,7 @@ export function App() {
       setBaselineLimits(json.baselineLimits || []);
       setDailyPoints(json.dailyPoints || []);
       setAnalysisList(json.analysisList || []);
+      setItemCodes(json.itemCodes || []);
       dataVersion.current = json.stale ? null : json.version ?? null;
       setLoadError(!!json.stale);
       setLastUpdated(new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
@@ -287,8 +294,8 @@ export function App() {
   // 6. Testing Frequency Reminders Calculation
   // ==========================================
   const frequencyItems: FrequencyReminderItem[] = useMemo(() => {
-    return buildFrequencyItems(allParameterCombinations, analysisList, dailyPointsByParam);
-  }, [allParameterCombinations, analysisList, dailyPointsByParam]);
+    return buildFrequencyItems(allParameterCombinations, analysisList, dailyPointsByParam, baselineLimits);
+  }, [allParameterCombinations, analysisList, dailyPointsByParam, baselineLimits]);
 
   // ==========================================
   // 7. Data Point Addition Handler
@@ -304,7 +311,6 @@ export function App() {
           sample: newPoint.sample,
           parameter: newPoint.parameter,
           value: newPoint.value,
-          analyst: newPoint.analyst,
           notes: newPoint.notes
         })
       });
@@ -385,6 +391,20 @@ export function App() {
     selectParameter(dept, sample, param);
     navigate('input');
   };
+
+  /** Scan stiker: pilih parameter sesuai ID. Mengembalikan pesan galat, atau null bila ditemukan. */
+  const handleScanCode = (text: string): string | null => {
+    const id = parseItemCode(text);
+    if (!id) return `"${text.trim().slice(0, 40)}" bukan ID stiker QC (contoh: SQC-00012).`;
+    const code = formatItemCode(id);
+    const item = itemCodes.find((c) => c.code === code);
+    if (!item) return `ID ${code} tidak terdaftar.`;
+    selectParameter(item.department, item.sample, item.parameter);
+    return null;
+  };
+  const activeCode = itemCodes.find(
+    (c) => c.department === selectedDepartment && c.sample === selectedSample && c.parameter === selectedParameter
+  )?.code;
 
   const handleOpenNotification = (n: AppNotification) => {
     if (n.department && n.sample && n.parameter) {
@@ -516,6 +536,9 @@ export function App() {
                   department={selectedDepartment}
                   sample={selectedSample}
                   parameter={selectedParameter}
+                  code={activeCode}
+                  analystName={currentUser.name}
+                  onScan={handleScanCode}
                   stats={activeStats}
                   onAddDataPoint={handleAddDataPoint}
                   onNavigateToChart={() => navigate(can('charts.view') ? 'charts' : 'dashboard')}
@@ -534,6 +557,29 @@ export function App() {
                   onDeletePoint={can('results.delete') ? handleDeleteDataPoint : undefined}
                 />
               )}
+
+              {activePage === 'calendar' && (
+                <CalendarTab
+                  frequencyItems={frequencyItems}
+                  dailyPointsByParam={dailyPointsByParam}
+                  itemCodes={itemCodes}
+                  departments={departments}
+                  canExport={can('reports.export')}
+                  onNavigateToInput={can('results.create') ? handleNavigateToInput : undefined}
+                />
+              )}
+
+              {activePage === 'samples' && can('samples.manage') && (
+                <SampleRegistrationTab
+                  itemCodes={itemCodes}
+                  analysisList={analysisList}
+                  baselineLimits={baselineLimits}
+                  dailyPointsByParam={dailyPointsByParam}
+                  onChanged={syncNow}
+                />
+              )}
+
+              {activePage === 'signatories' && can('signatories.manage') && <SignatoriesTab />}
 
               {activePage === 'notifications' && can('notifications.view') && (
                 <NotificationsTab unreadCount={unreadCount} onOpenNotification={handleOpenNotification} onChanged={syncNow} />
@@ -554,6 +600,7 @@ export function App() {
         <QCFormPDFModal
           isOpen={isPdfModalOpen}
           onClose={() => setIsPdfModalOpen(false)}
+          currentUserName={currentUser.name}
           department={selectedDepartment}
           sample={selectedSample}
           parameter={selectedParameter}

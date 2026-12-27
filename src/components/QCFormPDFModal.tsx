@@ -1,11 +1,21 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, FileText, Download, Check, Sparkles, UserCheck } from 'lucide-react';
-import { QCDataPoint, QCStats, WestgardRuleViolation, PDFSignOffConfig } from '../types/sqc';
+import {
+  QCDataPoint,
+  QCStats,
+  WestgardRuleViolation,
+  PDFSignOffConfig,
+  Signatory,
+  SignatoryKind,
+  SIGNATORY_KINDS,
+  SIGNATORY_KIND_LABELS
+} from '../types/sqc';
 import { generateQCReportPDF } from '../utils/pdfGenerator';
 
 interface QCFormPDFModalProps {
   isOpen: boolean;
   onClose: () => void;
+  currentUserName: string;
   department: string;
   sample: string;
   parameter: string;
@@ -15,20 +25,32 @@ interface QCFormPDFModalProps {
   pointViolations: Map<number, WestgardRuleViolation[]>;
 }
 
-const PRESET_ROLES = [
-  'Analis Laboratorium',
-  'QAQC Officer',
-  'QAQC Coordinator',
-  'Group Leader',
-  'Petroelum Chemistry Manager',
-  'PVT Manager',
-  'Geoscience Manager',
-  '__CUSTOM__'
-];
+interface SignColumn {
+  /** ID referensi terpilih; kosong = nama diketik manual (tanpa tanda tangan tersimpan). */
+  refId: string;
+  name: string;
+  title: string;
+  signature: string | null;
+  useSignature: boolean;
+}
+const emptyColumn = (): SignColumn => ({ refId: '', name: '', title: '', signature: null, useSignature: true });
+const fromSignatory = (s: Signatory): SignColumn => ({
+  refId: String(s.id),
+  name: s.name,
+  title: s.title,
+  signature: s.signature,
+  useSignature: true
+});
+const KIND_COLOR: Record<SignatoryKind, string> = {
+  preparer: 'text-gold-300',
+  verifier: 'text-navy-100',
+  approver: 'text-emerald-300'
+};
 
 export const QCFormPDFModal: React.FC<QCFormPDFModalProps> = ({
   isOpen,
   onClose,
+  currentUserName,
   department,
   sample,
   parameter,
@@ -44,24 +66,51 @@ export const QCFormPDFModal: React.FC<QCFormPDFModalProps> = ({
   const [effectiveDate, setEffectiveDate] = useState(new Date().toISOString().split('T')[0]);
   const [pageNumber, setPageNumber] = useState('1 dari 1');
 
-  // Sign-off column 1: Preparer / Tester
-  const [preparerName, setPreparerName] = useState('Budi Santoso, S.Si');
-  const [preparerRoleSelect, setPreparerRoleSelect] = useState('Analis Laboratorium');
-  const [preparerCustomRole, setPreparerCustomRole] = useState('');
+  // Pengesahan: diisi dari halaman "Pengesahan & TTD"
+  const [signatories, setSignatories] = useState<Signatory[]>([]);
+  const [signError, setSignError] = useState(false);
+  const [signs, setSigns] = useState<Record<SignatoryKind, SignColumn>>({
+    preparer: emptyColumn(),
+    verifier: emptyColumn(),
+    approver: emptyColumn()
+  });
+  const setSign = (kind: SignatoryKind, patch: Partial<SignColumn>) =>
+    setSigns((prev) => ({ ...prev, [kind]: { ...prev[kind], ...patch } }));
 
-  // Sign-off column 2: Verifier / QAQC
-  const [verifierName, setVerifierName] = useState('Dewi Kartika, S.T');
-  const [verifierRoleSelect, setVerifierRoleSelect] = useState('QAQC Officer');
-  const [verifierCustomRole, setVerifierCustomRole] = useState('');
-
-  // Sign-off column 3: Approver / Manager
-  const [approverName, setApproverName] = useState('Ir. H. Gunawan, M.Sc');
-  const [approverRoleSelect, setApproverRoleSelect] = useState('Petroelum Chemistry Manager');
-  const [approverCustomRole, setApproverCustomRole] = useState('');
+  useEffect(() => {
+    if (!isOpen) return;
+    let live = true;
+    fetch('/api/signatories')
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const list: Signatory[] = (await res.json()).signatories;
+        if (!live) return;
+        setSignError(false);
+        setSignatories(list);
+        const pick = (kind: SignatoryKind) => {
+          const own = list.filter((s) => s.kind === kind);
+          // "Dibuat oleh": utamakan akun yang login bila namanya ada di referensi.
+          const me = kind === 'preparer' ? own.find((s) => s.name.toLowerCase() === currentUserName.toLowerCase()) : undefined;
+          const chosen = me || own.find((s) => s.is_default);
+          if (chosen) return fromSignatory(chosen);
+          return kind === 'preparer' ? { ...emptyColumn(), name: currentUserName, title: 'Analis Laboratorium' } : emptyColumn();
+        };
+        setSigns({ preparer: pick('preparer'), verifier: pick('verifier'), approver: pick('approver') });
+      })
+      .catch(() => live && setSignError(true));
+    return () => {
+      live = false;
+    };
+  }, [isOpen, currentUserName]);
 
   const [isGenerating, setIsGenerating] = useState(false);
 
   if (!isOpen) return null;
+
+  const signInput =
+    'w-full px-2.5 py-1.5 rounded-lg bg-navy-950 border border-cloud/10 text-cloud text-xs focus:outline-none focus:border-gold-500';
+  // Formulir kosong tidak pernah ditandatangani di muka.
+  const signatureOf = (kind: SignatoryKind) => (mode === 'filled' && signs[kind].useSignature ? signs[kind].signature : null);
 
   const handleGenerate = () => {
     setIsGenerating(true);
@@ -73,12 +122,15 @@ export const QCFormPDFModal: React.FC<QCFormPDFModalProps> = ({
       revision,
       effectiveDate,
       pageNumber,
-      preparerName,
-      preparerRole: preparerRoleSelect === '__CUSTOM__' ? preparerCustomRole : preparerRoleSelect,
-      verifierName,
-      verifierRole: verifierRoleSelect === '__CUSTOM__' ? verifierCustomRole : verifierRoleSelect,
-      approverName,
-      approverRole: approverRoleSelect === '__CUSTOM__' ? approverCustomRole : approverRoleSelect
+      preparerName: signs.preparer.name,
+      preparerRole: signs.preparer.title,
+      preparerSignature: signatureOf('preparer'),
+      verifierName: signs.verifier.name,
+      verifierRole: signs.verifier.title,
+      verifierSignature: signatureOf('verifier'),
+      approverName: signs.approver.name,
+      approverRole: signs.approver.title,
+      approverSignature: signatureOf('approver')
     };
 
     try {
@@ -258,126 +310,64 @@ export const QCFormPDFModal: React.FC<QCFormPDFModalProps> = ({
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {/* Kolom 1: Dibuat / Diuji */}
-              <div className="p-3 rounded-xl bg-navy-900/80 border border-cloud/10 space-y-2">
-                <span className="font-bold text-gold-300 block text-[11px]">
-                  1. Dibuat / Diuji Oleh:
-                </span>
-                <div>
-                  <label className="text-[10px] text-navy-400 block mb-0.5">Nama Personel</label>
-                  <input
-                    type="text"
-                    value={preparerName}
-                    onChange={(e) => setPreparerName(e.target.value)}
-                    placeholder="Nama Analis"
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-navy-950 border border-cloud/10 text-cloud text-xs focus:outline-none focus:border-gold-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] text-navy-400 block mb-0.5">Pilihan Jabatan</label>
-                  <select
-                    value={preparerRoleSelect}
-                    onChange={(e) => setPreparerRoleSelect(e.target.value)}
-                    className="w-full px-2 py-1.5 rounded-lg bg-navy-950 border border-cloud/10 text-cloud text-xs focus:outline-none focus:border-gold-500"
-                  >
-                    {PRESET_ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {r === '__CUSTOM__' ? 'Kustom / Input Bebas...' : r}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                {preparerRoleSelect === '__CUSTOM__' && (
-                  <input
-                    type="text"
-                    value={preparerCustomRole}
-                    onChange={(e) => setPreparerCustomRole(e.target.value)}
-                    placeholder="Ketik jabatan kustom..."
-                    className="w-full px-2.5 py-1 rounded-lg bg-navy-950 border border-gold-500/40 text-gold-200 text-xs focus:outline-none"
-                  />
-                )}
-              </div>
-
-              {/* Kolom 2: Diperiksa / Diverifikasi */}
-              <div className="p-3 rounded-xl bg-navy-900/80 border border-cloud/10 space-y-2">
-                <span className="font-bold text-navy-100 block text-[11px]">
-                  2. Diperiksa / Diverifikasi:
-                </span>
-                <div>
-                  <label className="text-[10px] text-navy-400 block mb-0.5">Nama Personel</label>
-                  <input
-                    type="text"
-                    value={verifierName}
-                    onChange={(e) => setVerifierName(e.target.value)}
-                    placeholder="Nama Verifikator"
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-navy-950 border border-cloud/10 text-cloud text-xs focus:outline-none focus:border-gold-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] text-navy-400 block mb-0.5">Pilihan Jabatan</label>
-                  <select
-                    value={verifierRoleSelect}
-                    onChange={(e) => setVerifierRoleSelect(e.target.value)}
-                    className="w-full px-2 py-1.5 rounded-lg bg-navy-950 border border-cloud/10 text-cloud text-xs focus:outline-none focus:border-gold-500"
-                  >
-                    {PRESET_ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {r === '__CUSTOM__' ? 'Kustom / Input Bebas...' : r}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                {verifierRoleSelect === '__CUSTOM__' && (
-                  <input
-                    type="text"
-                    value={verifierCustomRole}
-                    onChange={(e) => setVerifierCustomRole(e.target.value)}
-                    placeholder="Ketik jabatan kustom..."
-                    className="w-full px-2.5 py-1 rounded-lg bg-navy-950 border border-navy-300/40 text-navy-200 text-xs focus:outline-none"
-                  />
-                )}
-              </div>
-
-              {/* Kolom 3: Disetujui Oleh */}
-              <div className="p-3 rounded-xl bg-navy-900/80 border border-cloud/10 space-y-2">
-                <span className="font-bold text-emerald-300 block text-[11px]">
-                  3. Disetujui Oleh:
-                </span>
-                <div>
-                  <label className="text-[10px] text-navy-400 block mb-0.5">Nama Personel</label>
-                  <input
-                    type="text"
-                    value={approverName}
-                    onChange={(e) => setApproverName(e.target.value)}
-                    placeholder="Nama Manajer"
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-navy-950 border border-cloud/10 text-cloud text-xs focus:outline-none focus:border-gold-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] text-navy-400 block mb-0.5">Pilihan Jabatan</label>
-                  <select
-                    value={approverRoleSelect}
-                    onChange={(e) => setApproverRoleSelect(e.target.value)}
-                    className="w-full px-2 py-1.5 rounded-lg bg-navy-950 border border-cloud/10 text-cloud text-xs focus:outline-none focus:border-gold-500"
-                  >
-                    {PRESET_ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {r === '__CUSTOM__' ? 'Kustom / Input Bebas...' : r}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                {approverRoleSelect === '__CUSTOM__' && (
-                  <input
-                    type="text"
-                    value={approverCustomRole}
-                    onChange={(e) => setApproverCustomRole(e.target.value)}
-                    placeholder="Ketik jabatan kustom..."
-                    className="w-full px-2.5 py-1 rounded-lg bg-navy-950 border border-emerald-500/40 text-emerald-200 text-xs focus:outline-none"
-                  />
-                )}
-              </div>
+              {SIGNATORY_KINDS.map((kind, i) => {
+                const sign = signs[kind];
+                const options = signatories.filter((s) => s.kind === kind);
+                return (
+                  <div key={kind} className="p-3 rounded-xl bg-navy-900/80 border border-cloud/10 space-y-2">
+                    <span className={`font-bold block text-[11px] ${KIND_COLOR[kind]}`}>
+                      {i + 1}. {SIGNATORY_KIND_LABELS[kind]}:
+                    </span>
+                    <label className="block">
+                      <span className="text-[10px] text-navy-400 block mb-0.5">Pilih dari referensi</span>
+                      <select
+                        value={sign.refId}
+                        onChange={(e) => {
+                          const s = options.find((o) => String(o.id) === e.target.value);
+                          setSign(kind, s ? fromSignatory(s) : emptyColumn());
+                        }}
+                        className={signInput}
+                      >
+                        <option value="">Isi manual / kosong</option>
+                        {options.map((s) => (
+                          <option key={s.id} value={s.id}>{s.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className="text-[10px] text-navy-400 block mb-0.5">Nama Personel</span>
+                      <input
+                        type="text"
+                        value={sign.name}
+                        // Nama diubah manual: tanda tangan milik orang yang dipilih tidak boleh ikut.
+                        onChange={(e) => setSign(kind, { name: e.target.value, refId: '', signature: null })}
+                        className={signInput}
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[10px] text-navy-400 block mb-0.5">Jabatan</span>
+                      <input type="text" value={sign.title} onChange={(e) => setSign(kind, { title: e.target.value })} className={signInput} />
+                    </label>
+                    {mode === 'filled' && sign.signature && (
+                      <label className="flex items-center gap-1.5 text-[11px] text-navy-200">
+                        <input
+                          type="checkbox"
+                          checked={sign.useSignature}
+                          onChange={(e) => setSign(kind, { useSignature: e.target.checked })}
+                          className="accent-gold-500"
+                        />
+                        Sertakan tanda tangan
+                      </label>
+                    )}
+                  </div>
+                );
+              })}
             </div>
+            {signError && <p className="text-[11px] text-rose-300">Referensi pengesahan gagal dimuat. Nama masih bisa diisi manual.</p>}
+            {!signError && !signatories.length && (
+              <p className="text-[11px] text-navy-400">Referensi masih kosong. Isi lewat menu Pengesahan & TTD.</p>
+            )}
+            {mode === 'blank' && <p className="text-[11px] text-navy-400">Formulir kosong dicetak tanpa tanda tangan.</p>}
           </div>
         </div>
 

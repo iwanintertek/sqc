@@ -2,6 +2,7 @@ import {
   QCDataPoint,
   BaselineLimit,
   AnalysisItem,
+  ItemCode,
   QCStats,
   SystemStatus,
   WestgardRuleViolation,
@@ -24,6 +25,7 @@ export interface SQCDataset {
   baselineLimits: BaselineLimit[];
   dailyPoints: QCDataPoint[];
   analysisList: AnalysisItem[];
+  itemCodes: ItemCode[];
 }
 
 export const paramKey = (department: string, sample: string, parameter: string) =>
@@ -111,8 +113,12 @@ export function buildFrequencyItems(
   combos: ParameterCombination[],
   analysisList: AnalysisItem[],
   dailyPointsByParam: Map<string, QCDataPoint[]>,
+  baselineLimits: BaselineLimit[],
   now: number = Date.now()
 ): FrequencyReminderItem[] {
+  const baselineDates = new Map(
+    baselineLimits.map((b) => [paramKey(b.department, b.sample, b.parameter), b.lastDate || null])
+  );
   return combos.map((c) => {
     const foundFreq = analysisList.find(
       (a) => a.department === c.department && a.sample === c.sample && a.parameter === c.parameter
@@ -122,6 +128,7 @@ export function buildFrequencyItems(
 
     const pts = dailyPointsByParam.get(paramKey(c.department, c.sample, c.parameter)) || [];
 
+    const baselineDate = baselineDates.get(paramKey(c.department, c.sample, c.parameter)) || null;
     let lastTestDate: string | null = null;
     let daysSinceLastTest: number | null = null;
     let isOverdue = false;
@@ -140,8 +147,10 @@ export function buildFrequencyItems(
         status = 'ON_SCHEDULE';
       }
     } else {
-      isOverdue = true;
-      status = 'OVERDUE';
+      // Belum ada hasil harian: sampel yang baru didaftarkan dihitung dari tanggal penetapan batas awalnya.
+      const age = baselineDate ? Math.floor((now - new Date(baselineDate).getTime()) / (1000 * 60 * 60 * 24)) : Infinity;
+      isOverdue = age > intervalDays;
+      status = isOverdue ? 'OVERDUE' : 'ON_SCHEDULE';
     }
 
     return {
@@ -151,6 +160,7 @@ export function buildFrequencyItems(
       frequency: freqStr,
       intervalDays,
       lastTestDate,
+      baselineDate,
       daysSinceLastTest,
       isOverdue,
       status
@@ -176,7 +186,7 @@ export function analyzeDataset(dataset: SQCDataset, now: number = Date.now()): P
   const byParam = new Map<string, QCDataPoint[]>();
   combos.forEach((c) => byParam.set(paramKey(c.department, c.sample, c.parameter), []));
   dailyPoints.forEach((d) => byParam.get(paramKey(d.department, d.sample, d.parameter))?.push(d));
-  const freqItems = buildFrequencyItems(combos, analysisList, byParam, now);
+  const freqItems = buildFrequencyItems(combos, analysisList, byParam, baselineLimits, now);
 
   return combos.map((c, i) => {
     const key = paramKey(c.department, c.sample, c.parameter);

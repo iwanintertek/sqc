@@ -71,7 +71,8 @@ export function generateQCReportPDF(
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
-    format: 'a4'
+    format: 'a4',
+    compress: true
   });
 
   const pageWidth = 210;
@@ -523,7 +524,7 @@ export function generateQCReportPDF(
   currentY = (doc as any).lastAutoTable.finalY + 3;
 
   // Cek jika posisi Y melebihi batas bawah halaman, tambah halaman baru untuk pengesahan jika perlu
-  if (currentY + 38 > pageHeight - margin) {
+  if (currentY + 45 > pageHeight - margin) {
     doc.addPage();
     currentY = margin;
   }
@@ -562,7 +563,7 @@ export function generateQCReportPDF(
   // ==========================================
   // 6. TABEL PENGESAHAN 3 KOLOM
   // ==========================================
-  const signHeight = 24;
+  const signHeight = 31;
   const colWidth = contentWidth / 3;
 
   doc.setDrawColor(...slateBorder);
@@ -580,17 +581,20 @@ export function generateQCReportPDF(
     {
       title: 'Dibuat / Diuji Oleh:',
       name: config.preparerName || '(..................................................)',
-      role: config.preparerRole || 'Analis Laboratorium'
+      role: config.preparerRole || '-',
+      signature: config.preparerSignature
     },
     {
       title: 'Diperiksa / Diverifikasi Oleh:',
       name: config.verifierName || '(..................................................)',
-      role: config.verifierRole || 'QAQC Officer'
+      role: config.verifierRole || '-',
+      signature: config.verifierSignature
     },
     {
       title: 'Disetujui Oleh:',
       name: config.approverName || '(..................................................)',
-      role: config.approverRole || 'Group Leader / Lab Manager'
+      role: config.approverRole || '-',
+      signature: config.approverSignature
     }
   ];
 
@@ -603,21 +607,29 @@ export function generateQCReportPDF(
     doc.setTextColor(...navyColor);
     doc.text(col.title, colX + colWidth / 2, currentY + 3.6, { align: 'center' });
 
+    // Tanda tangan dari referensi pengesahan (proporsional, maks. 44 x 13 mm)
+    if (col.signature) {
+      const img = doc.getImageProperties(col.signature);
+      const scale = Math.min(44 / img.width, 13 / img.height);
+      const [w, h] = [img.width * scale, img.height * scale];
+      doc.addImage(col.signature, 'PNG', colX + (colWidth - w) / 2, currentY + 6 + (13 - h) / 2, w, h);
+    }
+
     // Baris Nama Personel
     doc.setFont('helvetica', col.name.startsWith('(') ? 'normal' : 'bold');
     doc.setFontSize(7.5);
     doc.setTextColor(...darkTextColor);
-    doc.text(col.name, colX + colWidth / 2, currentY + 16, { align: 'center' });
+    doc.text(col.name, colX + colWidth / 2, currentY + 22.5, { align: 'center' });
 
     // Baris Jabatan
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(6.5);
     doc.setTextColor(100, 116, 139);
-    doc.text(`Jabatan: ${col.role}`, colX + colWidth / 2, currentY + 20, { align: 'center' });
+    doc.text(`Jabatan: ${col.role}`, colX + colWidth / 2, currentY + 26, { align: 'center' });
 
     // Tanggal
     doc.setFontSize(5.8);
-    doc.text('Tgl: ...................................', colX + colWidth / 2, currentY + 23, { align: 'center' });
+    doc.text('Tgl: ...................................', colX + colWidth / 2, currentY + 29.5, { align: 'center' });
   });
 
   // Download PDF file
